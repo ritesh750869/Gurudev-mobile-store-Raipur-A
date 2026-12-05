@@ -2057,7 +2057,7 @@ test('Concurrent Admin logins under atomic transaction serialization never excee
   const runAtomicAdminLogin = (deviceId: string) => {
     const decision = evaluateAdminDeviceLogin(serverActiveDevices, deviceId);
     if (!decision.allowed) {
-      return { ok: false as const, error: decision.message };
+      return { ok: false as const, error: 'message' in decision ? decision.message : '' };
     }
     serverActiveDevices = decision.nextActiveDeviceIds;
     return { ok: true as const };

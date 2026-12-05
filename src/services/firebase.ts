@@ -523,7 +523,7 @@ export async function claimCustomerDeviceBinding(user: User | null): Promise<voi
         if (!decision.allowed) {
           throw new DeviceAlreadyLoggedInError(
             CUSTOMER_ALREADY_LOGIN_MESSAGE,
-            decision.boundEmail
+            'boundEmail' in decision ? decision.boundEmail : undefined
           );
         }
         if (decision.mode === 'reuse' && String(preData.boundUid || '') === user.uid) {
@@ -571,7 +571,7 @@ export async function claimCustomerDeviceBinding(user: User | null): Promise<voi
         if (!decision.allowed) {
           throw new DeviceAlreadyLoggedInError(
             CUSTOMER_ALREADY_LOGIN_MESSAGE,
-            decision.boundEmail
+            'boundEmail' in decision ? decision.boundEmail : undefined
           );
         }
         if (decision.mode === 'reuse' && String(data.boundUid || '') !== user.uid) {
@@ -2251,7 +2251,7 @@ export async function createBookingDoc(
       );
 
       if (!ratePlan.allowed) {
-        throw new Error(ratePlan.reason);
+        throw new Error('reason' in ratePlan ? ratePlan.reason : 'Booking rate limit reached.');
       }
 
       const batch = writeBatch(db);
@@ -2369,7 +2369,7 @@ export async function createBookingDoc(
               : null
           );
           if (!freshPlan.allowed) {
-            throw new Error(freshPlan.reason);
+            throw new Error('reason' in freshPlan ? freshPlan.reason : 'Booking rate limit reached.');
           }
 
           const cacheWasStale =
