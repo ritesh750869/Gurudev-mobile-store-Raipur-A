@@ -1,0 +1,6 @@
+{
+  "name": "Gurudev Mobile Store",
+  "description": "Modern mobile phone booking storefront and owner management portal. Browse flagship smartphones, inspect full specifications, and reserve devices for store pickup with no online payment required.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

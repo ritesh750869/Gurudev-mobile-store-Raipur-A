@@ -1,0 +1,732 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated customer or store owner profile with contact details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Customer full name",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Customer mobile number",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer", "admin"],
+          "description": "User authorization role"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": ["uid", "fullName", "email", "phoneNumber", "role", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Explicit owner/admin grant document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Homepage hero slider banner managed by the store owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "ctaLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "brandTag": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "targetBrand": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300000
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "subtitle",
+        "description",
+        "ctaLabel",
+        "brandTag",
+        "targetBrand",
+        "imageUrl",
+        "active",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhoneBrand": {
+      "title": "PhoneBrand",
+      "description": "Phone brand directory entry with display color and available model colors managed by the store owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "mark": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{3,8}$"
+        },
+        "colors": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "mark", "accentColor", "colors", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Phone": {
+      "title": "Phone",
+      "description": "Mobile phone catalog item with pricing, availability, publication state, and technical specifications.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "price": {
+          "type": "number",
+          "description": "Store price in INR"
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Out of Stock"]
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "specs": {
+          "type": "object",
+          "description": "Full device hardware and software specifications",
+          "properties": {
+            "display": { "type": "string", "maxLength": 120 },
+            "processor": { "type": "string", "maxLength": 120 },
+            "ramStorage": { "type": "string", "maxLength": 120 },
+            "camera": { "type": "string", "maxLength": 160 },
+            "frontCamera": { "type": "string", "maxLength": 120 },
+            "battery": { "type": "string", "maxLength": 120 },
+            "network": { "type": "string", "maxLength": 120 },
+            "os": { "type": "string", "maxLength": 80 },
+            "color": { "type": "string", "maxLength": 80 },
+            "fingerprintSensor": { "type": "string", "maxLength": 120 },
+            "waterDustResistance": { "type": "string", "maxLength": 120 },
+            "otherFeatures": { "type": "string", "maxLength": 200 }
+          },
+          "required": ["display", "processor", "ramStorage", "camera", "battery", "os", "color"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "brand", "price", "imageUrl", "status", "published", "featured", "specs", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer mobile phone reservation without online payment.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phoneName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phonePrice": {
+          "type": "number"
+        },
+        "phoneImageUrl": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300000
+        },
+        "phoneBrand": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50
+        },
+        "phoneRamStorage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "phoneColor": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "mobileNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 18,
+          "pattern": "^[0-9+\\-\\s]{7,18}$"
+        },
+        "bookingDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "bookingTime": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirm Booking", "Out of Stock", "Rejected", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "phoneId",
+        "phoneName",
+        "phonePrice",
+        "phoneImageUrl",
+        "customerName",
+        "mobileNumber",
+        "bookingDate",
+        "bookingTime",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreMeta": {
+      "title": "StoreMeta",
+      "description": "Immutable store system metadata such as the one-time legacy booking cutoff timestamp.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cutoffAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "cutoffAt"]
+    },
+    "BookingRateLimit": {
+      "title": "BookingRateLimit",
+      "description": "Server-enforced per-user booking cooldown and 15-minute window anti-spam tracker.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastBookingAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "windowStartAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "countInWindow": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "lastBookingAt", "windowStartAt", "countInWindow", "updatedAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "Server-enforced customer account block record managed exclusively by verified store admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "blockType": {
+          "type": "string",
+          "enum": ["temporary", "permanent"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "blockedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "blockedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "blockExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "fullName", "blocked", "blockType", "reason", "blockedByEmail", "blockedAt", "updatedAt"]
+    },
+    "DeletedAccount": {
+      "title": "DeletedAccount",
+      "description": "Immutable server-side tombstone recording a permanently deleted Gmail address to prevent re-login, re-registration, or old data restoration.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "deletedUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "permanentlyPurged": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "email", "deletedUid", "deletedAt"]
+    },
+    "DeletedUserArchive": {
+      "title": "DeletedUserArchive",
+      "description": "Owner-only recovery archive storing deleted customer profile and booking history snapshot until restored or permanently purged.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "deletedUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "originalCreatedAtMs": {
+          "type": "number"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "bookingCount": {
+          "type": "number"
+        },
+        "archivedBookings": {
+          "type": "array",
+          "description": "Bounded list of archived customer bookings for recovery (up to 100 items)."
+        }
+      },
+      "required": ["id", "email", "deletedUid", "fullName", "phoneNumber", "originalCreatedAtMs", "deletedAt", "bookingCount", "archivedBookings"]
+    },
+    "RestoredAccountClaim": {
+      "title": "RestoredAccountClaim",
+      "description": "One-time UID migration marker created by the verified store owner upon restoring a deleted account so the customer's next Google Sign-In reclaims their restored bookings and profile.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "previousUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "restoredBookingIds": {
+          "type": "array",
+          "description": "Booking document IDs restored for migration to the customer's new Auth UID."
+        },
+        "restoredByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "restoredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "email", "previousUid", "fullName", "phoneNumber", "restoredBookingIds", "restoredByEmail", "restoredAt"]
+    },
+    "AdminDeviceSessions": {
+      "title": "AdminDeviceSessions",
+      "description": "Server-enforced active device registry limiting the store owner Admin Gmail (gurudevmobilestore@gmail.com) to a maximum of 4 simultaneous active devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["owner"],
+          "minLength": 5,
+          "maxLength": 5
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "maxDevices": {
+          "type": "number"
+        },
+        "activeDeviceIds": {
+          "type": "array",
+          "description": "Strictly bounded array (max 4 unique device IDs) of currently logged-in Admin devices."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "adminEmail", "maxDevices", "activeDeviceIds", "updatedAt"]
+    },
+    "CustomerDeviceBinding": {
+      "title": "CustomerDeviceBinding",
+      "description": "Server-enforced 1-device-to-1-Gmail binding for normal customer accounts preventing another customer Gmail from signing in on an already-bound device.",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "boundEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "boundUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["deviceId", "boundEmail", "boundUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing PII; strictly readable/writable by owner or admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Locked collection; admin access is strictly restricted to the verified owner account gurudevmobilestore@gmail.com."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Homepage hero slider banners; active banners publicly readable, all CRUD operations restricted to verified store owner."
+    },
+    "/phones/{phoneId}": {
+      "schema": { "$ref": "#/entities/Phone" },
+      "description": "Mobile phone catalog items; published items publicly readable, all operations writable only by verified store owner."
+    },
+    "/phone_brands/{brandId}": {
+      "schema": { "$ref": "#/entities/PhoneBrand" },
+      "description": "Phone brands and their colors shown in All Brands and Manage Phone Names; active brands publicly readable, CRUD restricted to verified store owner."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Phone reservations created by verified authenticated customers and managed in real time by verified store owner."
+    },
+    "/store_meta/{docId}": {
+      "schema": { "$ref": "#/entities/StoreMeta" },
+      "description": "Immutable one-time store metadata markers (such as the legacy booking cutoff timestamp)."
+    },
+    "/booking_rate_limits/{userId}": {
+      "schema": { "$ref": "#/entities/BookingRateLimit" },
+      "description": "Server-validated per-user booking rate limit tracker updated atomically with every booking creation."
+    },
+    "/user_blocks/{userId}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "Customer account temporary/permanent block statuses managed strictly by verified store owner and enforced server-side across customer writes."
+    },
+    "/deleted_accounts/{docId}": {
+      "schema": { "$ref": "#/entities/DeletedAccount" },
+      "description": "Tombstone records of deleted customer Gmails preventing re-login or re-registration unless restored by the verified store owner."
+    },
+    "/deleted_user_archives/{docId}": {
+      "schema": { "$ref": "#/entities/DeletedUserArchive" },
+      "description": "Strictly owner-only archive snapshots of deleted customer profiles and booking histories for Account Recovery or Permanent Purge."
+    },
+    "/restored_account_claims/{docId}": {
+      "schema": { "$ref": "#/entities/RestoredAccountClaim" },
+      "description": "One-time owner-issued recovery claims allowing restored customers to seamlessly reclaim their restored profile and bookings upon next Google Sign-In."
+    },
+    "/admin_device_sessions/{docId}": {
+      "schema": { "$ref": "#/entities/AdminDeviceSessions" },
+      "description": "Owner-only atomic device session registry enforcing a maximum of 4 simultaneous active devices for gurudevmobilestore@gmail.com."
+    },
+    "/customer_device_bindings/{deviceId}": {
+      "schema": { "$ref": "#/entities/CustomerDeviceBinding" },
+      "description": "Backend single-device-to-single-Gmail binding for customer accounts; allows repeat login with the bound Gmail and rejects different customer Gmails on the same device."
+    }
+  }
+}

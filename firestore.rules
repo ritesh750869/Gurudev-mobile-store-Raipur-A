@@ -1,0 +1,928 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Strict single-owner admin gate (gurudevmobilestore@gmail.com with verified Google email)
+    function isOwnerAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'gurudevmobilestore@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin();
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isUserNotBlocked(userId) {
+      return !exists(/databases/$(database)/documents/user_blocks/$(userId))
+        || get(/databases/$(database)/documents/user_blocks/$(userId)).data.blocked == false
+        || (
+          get(/databases/$(database)/documents/user_blocks/$(userId)).data.blockType == 'temporary'
+          && 'blockExpiresAt' in get(/databases/$(database)/documents/user_blocks/$(userId)).data
+          && get(/databases/$(database)/documents/user_blocks/$(userId)).data.blockExpiresAt is timestamp
+          && get(/databases/$(database)/documents/user_blocks/$(userId)).data.blockExpiresAt <= request.time
+        );
+    }
+
+    function emailToDeletedKey(email) {
+      return email.lower()
+        .replace('_', '_u')
+        .replace('@', '_a')
+        .replace('\\.', '_d')
+        .replace('\\+', '_p')
+        .replace('[^a-z0-9_\\-]', '_x');
+    }
+
+    function isValidDeletedAccountId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 256 && id.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isEmailNotDeleted() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && !exists(/databases/$(database)/documents/deleted_accounts/$(emailToDeletedKey(request.auth.token.email)));
+    }
+
+    function hasMatchingRestoredClaim(previousUid) {
+      return isVerifiedUser()
+        && !isAdmin()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && isEmailNotDeleted()
+        && isUserNotBlocked(request.auth.uid)
+        && exists(/databases/$(database)/documents/restored_account_claims/$(emailToDeletedKey(request.auth.token.email)))
+        && get(/databases/$(database)/documents/restored_account_claims/$(emailToDeletedKey(request.auth.token.email))).data.email == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/restored_account_claims/$(emailToDeletedKey(request.auth.token.email))).data.previousUid == previousUid;
+    }
+
+    function isValidSafeImageUrl(url) {
+      return url is string
+        && url.size() >= 5
+        && url.size() <= 300000
+        && !url.matches('.*\\.\\..*')
+        && (
+          url.matches('^https://[^\\s"\'<>]+$')
+          || url.matches('^/(src/)?assets/[a-zA-Z0-9_./\\-]+$')
+          || url.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phoneNumber', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'phoneNumber', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.phoneNumber is string && data.phoneNumber.size() <= 20
+        && data.role is string && data.role in ['customer', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBanner(data, bannerId) {
+      return data.keys().hasAll([
+          'id', 'title', 'subtitle', 'description', 'ctaLabel', 'brandTag',
+          'targetBrand', 'imageUrl', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'description', 'ctaLabel', 'brandTag',
+          'targetBrand', 'imageUrl', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == bannerId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 120
+        && data.description is string && data.description.size() <= 240
+        && data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 30
+        && data.brandTag is string && data.brandTag.size() <= 40
+        && data.targetBrand is string && data.targetBrand.size() <= 40
+        && isValidSafeImageUrl(data.imageUrl)
+        && data.active is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneBrand(data, brandId) {
+      return data.keys().hasAll([
+          'id', 'name', 'mark', 'accentColor', 'colors', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'mark', 'accentColor', 'colors', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == brandId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 50
+        && data.mark is string && data.mark.size() >= 1 && data.mark.size() <= 24
+        && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20
+        && data.accentColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.colors is string && data.colors.size() >= 1 && data.colors.size() <= 160
+        && data.active is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSpecs(specs) {
+      return specs is map
+        && specs.keys().hasAll(['display', 'processor', 'ramStorage', 'camera', 'battery', 'os', 'color'])
+        && specs.keys().hasOnly([
+          'display', 'processor', 'ramStorage', 'camera', 'frontCamera',
+          'battery', 'network', 'os', 'color', 'fingerprintSensor',
+          'waterDustResistance', 'otherFeatures'
+        ])
+        && specs.display is string && specs.display.size() >= 1 && specs.display.size() <= 120
+        && specs.processor is string && specs.processor.size() >= 1 && specs.processor.size() <= 120
+        && specs.ramStorage is string && specs.ramStorage.size() >= 1 && specs.ramStorage.size() <= 120
+        && specs.camera is string && specs.camera.size() >= 1 && specs.camera.size() <= 160
+        && (!('frontCamera' in specs) || (specs.frontCamera is string && specs.frontCamera.size() <= 120))
+        && specs.battery is string && specs.battery.size() >= 1 && specs.battery.size() <= 120
+        && (!('network' in specs) || (specs.network is string && specs.network.size() <= 120))
+        && specs.os is string && specs.os.size() >= 1 && specs.os.size() <= 80
+        && specs.color is string && specs.color.size() >= 1 && specs.color.size() <= 80
+        && (!('fingerprintSensor' in specs) || (specs.fingerprintSensor is string && specs.fingerprintSensor.size() <= 120))
+        && (!('waterDustResistance' in specs) || (specs.waterDustResistance is string && specs.waterDustResistance.size() <= 120))
+        && (!('otherFeatures' in specs) || (specs.otherFeatures is string && specs.otherFeatures.size() <= 200));
+    }
+
+    function isValidPhone(data, phoneId) {
+      return data.keys().hasAll(['id', 'name', 'brand', 'price', 'imageUrl', 'status', 'published', 'featured', 'specs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'brand', 'price', 'imageUrl', 'status', 'published', 'featured', 'specs', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == phoneId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.brand is string && data.brand.size() >= 2 && data.brand.size() <= 50
+        && data.price is number && data.price >= 1000 && data.price <= 10000000
+        && isValidSafeImageUrl(data.imageUrl)
+        && data.status is string && data.status in ['Available', 'Out of Stock']
+        && data.published is bool
+        && data.featured is bool
+        && isValidSpecs(data.specs)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'phoneId', 'phoneName', 'phonePrice', 'phoneImageUrl',
+          'customerName', 'mobileNumber', 'bookingDate', 'bookingTime', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'phoneId', 'phoneName', 'phonePrice', 'phoneImageUrl',
+          'phoneBrand', 'phoneRamStorage', 'phoneColor',
+          'customerName', 'mobileNumber', 'bookingDate', 'bookingTime', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == bookingId
+        && isValidId(data.userId)
+        && isValidId(data.phoneId)
+        && data.phoneName is string && data.phoneName.size() >= 2 && data.phoneName.size() <= 100
+        && data.phonePrice is number && data.phonePrice >= 1000 && data.phonePrice <= 10000000
+        && isValidSafeImageUrl(data.phoneImageUrl)
+        && (!('phoneBrand' in data) || (data.phoneBrand is string && data.phoneBrand.size() <= 50))
+        && (!('phoneRamStorage' in data) || (data.phoneRamStorage is string && data.phoneRamStorage.size() <= 120))
+        && (!('phoneColor' in data) || (data.phoneColor is string && data.phoneColor.size() <= 80))
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80
+        && data.mobileNumber is string && data.mobileNumber.size() >= 7 && data.mobileNumber.size() <= 18
+        && data.mobileNumber.matches('^[0-9+\\-\\s]{7,18}$')
+        && data.bookingDate is string && data.bookingDate.size() == 10 && data.bookingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.bookingTime is string && data.bookingTime.size() >= 3 && data.bookingTime.size() <= 20
+        && data.status is string && data.status in ['Pending', 'Confirm Booking', 'Out of Stock', 'Rejected', 'Cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingRateLimit(data, userId) {
+      return data.keys().hasAll(['userId', 'lastBookingAt', 'windowStartAt', 'countInWindow', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'lastBookingAt', 'windowStartAt', 'countInWindow', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.lastBookingAt is timestamp
+        && data.windowStartAt is timestamp
+        && data.countInWindow is int && data.countInWindow >= 1 && data.countInWindow <= 5
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserBlock(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'blocked', 'blockType',
+          'reason', 'blockedByEmail', 'blockedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'blocked', 'blockType',
+          'reason', 'blockedByEmail', 'blockedAt', 'blockExpiresAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.blocked is bool
+        && data.blockType is string && data.blockType in ['temporary', 'permanent']
+        && data.reason is string && data.reason.size() <= 300
+        && data.blockedByEmail is string && data.blockedByEmail.size() >= 3 && data.blockedByEmail.size() <= 150
+        && data.blockedAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('blockExpiresAt' in data) || data.blockExpiresAt is timestamp)
+        && (
+          (data.blocked == false && !('blockExpiresAt' in data))
+          || (
+            data.blocked == true
+            && data.reason.size() >= 3
+            && (
+              (data.blockType == 'permanent' && !('blockExpiresAt' in data))
+              || (data.blockType == 'temporary' && ('blockExpiresAt' in data) && data.blockExpiresAt > request.time)
+            )
+          )
+        );
+    }
+
+    function isValidDeletedAccount(data, docId) {
+      return data.keys().hasAll(['id', 'email', 'deletedUid', 'deletedAt'])
+        && data.keys().hasOnly(['id', 'email', 'deletedUid', 'deletedAt', 'permanentlyPurged'])
+        && isValidDeletedAccountId(data.id)
+        && data.id == docId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && isValidId(data.deletedUid)
+        && data.deletedAt is timestamp
+        && (!('permanentlyPurged' in data) || data.permanentlyPurged is bool);
+    }
+
+    function isValidDeletedUserArchive(data, docId) {
+      return data.keys().hasAll([
+          'id', 'email', 'deletedUid', 'fullName', 'phoneNumber',
+          'originalCreatedAtMs', 'deletedAt', 'bookingCount', 'archivedBookings'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'deletedUid', 'fullName', 'phoneNumber',
+          'originalCreatedAtMs', 'deletedAt', 'bookingCount', 'archivedBookings'
+        ])
+        && isValidDeletedAccountId(data.id)
+        && data.id == docId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && isValidId(data.deletedUid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.phoneNumber is string && data.phoneNumber.size() <= 20
+        && data.originalCreatedAtMs is number && data.originalCreatedAtMs >= 0
+        && data.deletedAt is timestamp
+        && data.bookingCount is int && data.bookingCount >= 0 && data.bookingCount <= 100
+        && data.archivedBookings is list && data.archivedBookings.size() <= 100;
+    }
+
+    function isValidRestoredAccountClaim(data, docId) {
+      return data.keys().hasAll([
+          'id', 'email', 'previousUid', 'fullName', 'phoneNumber',
+          'restoredBookingIds', 'restoredByEmail', 'restoredAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'previousUid', 'fullName', 'phoneNumber',
+          'restoredBookingIds', 'restoredByEmail', 'restoredAt'
+        ])
+        && isValidDeletedAccountId(data.id)
+        && data.id == docId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && isValidId(data.previousUid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.phoneNumber is string && data.phoneNumber.size() <= 20
+        && data.restoredBookingIds is list && data.restoredBookingIds.size() <= 100
+        && data.restoredByEmail is string && data.restoredByEmail.lower() == 'gurudevmobilestore@gmail.com'
+        && data.restoredAt is timestamp;
+    }
+
+    function isValidAdminDeviceId(deviceId) {
+      return deviceId is string
+        && deviceId.size() >= 8
+        && deviceId.size() <= 64
+        && deviceId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminDeviceIdList(list) {
+      return list is list
+        && list.size() <= 4
+        && (list.size() < 1 || isValidAdminDeviceId(list[0]))
+        && (list.size() < 2 || (isValidAdminDeviceId(list[1]) && list[0] != list[1]))
+        && (list.size() < 3 || (isValidAdminDeviceId(list[2]) && list[0] != list[2] && list[1] != list[2]))
+        && (list.size() < 4 || (isValidAdminDeviceId(list[3]) && list[0] != list[3] && list[1] != list[3] && list[2] != list[3]));
+    }
+
+    function isValidAdminDeviceSessions(data, docId) {
+      return data.keys().hasAll(['id', 'adminEmail', 'maxDevices', 'activeDeviceIds', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'adminEmail', 'maxDevices', 'activeDeviceIds', 'updatedAt'])
+        && docId == 'owner'
+        && data.id == 'owner'
+        && data.adminEmail is string
+        && data.adminEmail.size() >= 3
+        && data.adminEmail.size() <= 150
+        && data.adminEmail.lower() == 'gurudevmobilestore@gmail.com'
+        && data.maxDevices is int
+        && data.maxDevices == 4
+        && isValidAdminDeviceIdList(data.activeDeviceIds)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerDeviceBinding(data, deviceId) {
+      return data.keys().hasAll(['deviceId', 'boundEmail', 'boundUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['deviceId', 'boundEmail', 'boundUid', 'createdAt', 'updatedAt'])
+        && isValidAdminDeviceId(deviceId)
+        && data.deviceId == deviceId
+        && data.boundEmail is string
+        && data.boundEmail.size() >= 3
+        && data.boundEmail.size() <= 150
+        && data.boundEmail.lower() != 'gurudevmobilestore@gmail.com'
+        && isValidId(data.boundUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Connection Probe
+    // -------------------------------------------------------------------------
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Store Metadata (Immutable One-Time Booking Reset Cutoff Marker)
+    // -------------------------------------------------------------------------
+    match /store_meta/{docId} {
+      allow get: if isVerifiedUser() && docId == 'booking_cutoff_v1' && (isAdmin() || isEmailNotDeleted());
+      allow list, update, delete: if false;
+
+      allow create: if isVerifiedUser()
+        && docId == 'booking_cutoff_v1'
+        && incoming().keys().hasAll(['id', 'cutoffAt'])
+        && incoming().keys().hasOnly(['id', 'cutoffAt'])
+        && incoming().id == 'booking_cutoff_v1'
+        && incoming().cutoffAt == request.time
+        && (isAdmin() || isEmailNotDeleted());
+    }
+
+    // -------------------------------------------------------------------------
+    // Users Collection (Strict PII Isolation & Verified Access)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (isAdmin() || (isOwner(userId) && isEmailNotDeleted()) || hasMatchingRestoredClaim(userId));
+      allow list: if isAdmin()
+        && (
+          existing().role == 'customer'
+          || existing().email == 'rkgemar437@gmail.com'
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && (!(request.auth.token.email is string) || incoming().email.lower() == request.auth.token.email.lower())
+            && (
+              (isAdmin() && incoming().role == 'admin')
+              || (!isAdmin() && incoming().role == 'customer' && isUserNotBlocked(request.auth.uid) && isEmailNotDeleted())
+            ))
+          ||
+          (isOwnerAdmin()
+            && !isOwner(userId)
+            && incoming().role == 'customer'
+            && incoming().email.lower() != 'gurudevmobilestore@gmail.com'
+            && exists(/databases/$(database)/documents/deleted_user_archives/$(emailToDeletedKey(incoming().email)))
+            && existsAfter(/databases/$(database)/documents/restored_account_claims/$(emailToDeletedKey(incoming().email))))
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (!isAdmin()
+            && isOwner(userId)
+            && incoming().role == 'customer'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'role', 'updatedAt'])
+            && isUserNotBlocked(request.auth.uid)
+            && isEmailNotDeleted())
+          || (isAdmin()
+            && isOwner(userId)
+            && incoming().role == 'admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'role', 'updatedAt']))
+          || (isAdmin()
+            && !isOwner(userId)
+            && incoming().role == 'customer'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'role', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId)
+        && (
+          isAdmin()
+          || (isVerifiedUser() && isOwner(userId) && isUserNotBlocked(request.auth.uid) && isEmailNotDeleted())
+          || hasMatchingRestoredClaim(userId)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // User Blocks Collection (Owner-Managed Temporary & Permanent Blocks)
+    // -------------------------------------------------------------------------
+    match /user_blocks/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && userId != request.auth.uid
+        && isValidUserBlock(incoming(), userId)
+        && incoming().email.lower() != 'gurudevmobilestore@gmail.com'
+        && incoming().blockedByEmail.lower() == 'gurudevmobilestore@gmail.com'
+        && incoming().blockedAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && userId != request.auth.uid
+        && isValidUserBlock(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().email.lower() != 'gurudevmobilestore@gmail.com'
+        && incoming().blockedByEmail.lower() == 'gurudevmobilestore@gmail.com'
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().blocked == true && incoming().blockedAt == request.time)
+          || (incoming().blocked == false && incoming().blockedAt == existing().blockedAt)
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'blocked', 'blockType', 'reason', 'blockedByEmail',
+          'blockedAt', 'blockExpiresAt', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Admins Collection (Locked: Single Owner gurudevmobilestore@gmail.com Only)
+    // -------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Deleted Accounts Tombstone Collection (Permanent Re-Login / Restore Block)
+    // -------------------------------------------------------------------------
+    match /deleted_accounts/{docId} {
+      allow get: if isValidDeletedAccountId(docId)
+        && isVerifiedUser()
+        && (
+          isAdmin()
+          || (
+            request.auth.token.email is string
+            && request.auth.token.email.size() >= 3
+            && docId == emailToDeletedKey(request.auth.token.email)
+          )
+        );
+      allow list: if isAdmin();
+
+      allow create: if isValidDeletedAccountId(docId)
+        && isVerifiedUser()
+        && isValidDeletedAccount(incoming(), docId)
+        && incoming().deletedAt == request.time
+        && (
+          (!isAdmin()
+            && request.auth.token.email is string
+            && request.auth.token.email.size() >= 3
+            && docId == emailToDeletedKey(request.auth.token.email)
+            && incoming().email == request.auth.token.email.lower()
+            && incoming().email != 'gurudevmobilestore@gmail.com'
+            && incoming().deletedUid == request.auth.uid
+            && !('permanentlyPurged' in incoming())
+            && isUserNotBlocked(request.auth.uid))
+          ||
+          (isOwnerAdmin()
+            && incoming().email.lower() != 'gurudevmobilestore@gmail.com'
+            && incoming().permanentlyPurged == true)
+        );
+
+      allow update: if isValidDeletedAccountId(docId)
+        && isOwnerAdmin()
+        && isValidDeletedAccount(incoming(), docId)
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().deletedUid == existing().deletedUid
+        && incoming().deletedAt == existing().deletedAt
+        && incoming().permanentlyPurged == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['permanentlyPurged']);
+
+      allow delete: if isValidDeletedAccountId(docId) && isOwnerAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Deleted User Archives (Strictly Owner-Only Recovery Vault)
+    // -------------------------------------------------------------------------
+    match /deleted_user_archives/{docId} {
+      allow get, list: if isOwnerAdmin();
+
+      allow create: if isValidDeletedAccountId(docId)
+        && isVerifiedUser()
+        && !isAdmin()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && docId == emailToDeletedKey(request.auth.token.email)
+        && isValidDeletedUserArchive(incoming(), docId)
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().email != 'gurudevmobilestore@gmail.com'
+        && incoming().deletedUid == request.auth.uid
+        && incoming().deletedAt == request.time
+        && isUserNotBlocked(request.auth.uid)
+        && existsAfter(/databases/$(database)/documents/deleted_accounts/$(docId));
+
+      allow update: if false;
+      allow delete: if isValidDeletedAccountId(docId) && isOwnerAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Restored Account Claims (Owner-Issued UID Migration Claims)
+    // -------------------------------------------------------------------------
+    match /restored_account_claims/{docId} {
+      allow get: if isValidDeletedAccountId(docId)
+        && isVerifiedUser()
+        && (
+          isOwnerAdmin()
+          || (
+            request.auth.token.email is string
+            && request.auth.token.email.size() >= 3
+            && docId == emailToDeletedKey(request.auth.token.email)
+            && isEmailNotDeleted()
+          )
+        );
+      allow list: if isOwnerAdmin();
+
+      allow create: if isValidDeletedAccountId(docId)
+        && isOwnerAdmin()
+        && isValidRestoredAccountClaim(incoming(), docId)
+        && incoming().email.lower() != 'gurudevmobilestore@gmail.com'
+        && incoming().restoredAt == request.time
+        && exists(/databases/$(database)/documents/deleted_user_archives/$(docId));
+
+      allow update: if false;
+
+      allow delete: if isValidDeletedAccountId(docId)
+        && isVerifiedUser()
+        && (
+          isOwnerAdmin()
+          || (
+            request.auth.token.email is string
+            && request.auth.token.email.size() >= 3
+            && docId == emailToDeletedKey(request.auth.token.email)
+            && existing().email == request.auth.token.email.lower()
+            && isEmailNotDeleted()
+          )
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Banners Collection (Homepage Slider, Owner-Managed)
+    // -------------------------------------------------------------------------
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+
+      allow create: if isValidId(bannerId)
+        && isAdmin()
+        && isValidBanner(incoming(), bannerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(bannerId)
+        && isAdmin()
+        && isValidBanner(incoming(), bannerId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'description', 'ctaLabel', 'brandTag',
+          'targetBrand', 'imageUrl', 'active', 'sortOrder', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Phones Catalog Collection
+    // -------------------------------------------------------------------------
+    match /phones/{phoneId} {
+      allow get: if isValidId(phoneId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(phoneId)
+        && isAdmin()
+        && isValidPhone(incoming(), phoneId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(phoneId)
+        && isAdmin()
+        && isValidPhone(incoming(), phoneId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'brand', 'price', 'imageUrl', 'status', 'published', 'featured', 'specs', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(phoneId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Phone Brands Directory Collection (Owner-Managed Brands & Colors)
+    // -------------------------------------------------------------------------
+    match /phone_brands/{brandId} {
+      allow get: if isValidId(brandId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+
+      allow create: if isValidId(brandId)
+        && isAdmin()
+        && isValidPhoneBrand(incoming(), brandId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(brandId)
+        && isAdmin()
+        && isValidPhoneBrand(incoming(), brandId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'mark', 'accentColor', 'colors', 'active', 'sortOrder', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(brandId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Bookings Collection (Verified Customer-Scoped & Owner-Managed)
+    // -------------------------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isVerifiedUser() && (isAdmin() || (existing().userId == request.auth.uid && isEmailNotDeleted()) || hasMatchingRestoredClaim(existing().userId));
+      allow list: if isVerifiedUser() && (isAdmin() || (existing().userId == request.auth.uid && isEmailNotDeleted()));
+
+      allow create: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().userId == request.auth.uid
+            && incoming().status == 'Pending'
+            && (isAdmin() || (isUserNotBlocked(request.auth.uid) && isEmailNotDeleted()))
+            && existsAfter(/databases/$(database)/documents/booking_rate_limits/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/booking_rate_limits/$(request.auth.uid)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/booking_rate_limits/$(request.auth.uid)).data.lastBookingAt == request.time
+            && (
+              (exists(/databases/$(database)/documents/phones/$(incoming().phoneId))
+                && get(/databases/$(database)/documents/phones/$(incoming().phoneId)).data.published == true
+                && get(/databases/$(database)/documents/phones/$(incoming().phoneId)).data.status == 'Available'
+                && incoming().phoneName == get(/databases/$(database)/documents/phones/$(incoming().phoneId)).data.name
+                && incoming().phonePrice == get(/databases/$(database)/documents/phones/$(incoming().phoneId)).data.price)
+              || (!exists(/databases/$(database)/documents/phones/$(incoming().phoneId))
+                && (
+                  (incoming().phoneId == 'iphone-16-pro'
+                    && incoming().phoneName == 'iPhone 16 Pro'
+                    && incoming().phonePrice == 119900)
+                  || (incoming().phoneId == 'samsung-galaxy-s24'
+                    && incoming().phoneName == 'Samsung Galaxy S24'
+                    && incoming().phonePrice == 99999)
+                  || (incoming().phoneId == 'google-pixel-9'
+                    && incoming().phoneName == 'Google Pixel 9'
+                    && incoming().phonePrice == 79999)
+                ))
+            ))
+          ||
+          (isOwnerAdmin()
+            && incoming().userId != request.auth.uid
+            && existsAfter(/databases/$(database)/documents/users/$(incoming().userId))
+            && getAfter(/databases/$(database)/documents/users/$(incoming().userId)).data.role == 'customer'
+            && existsAfter(/databases/$(database)/documents/restored_account_claims/$(emailToDeletedKey(getAfter(/databases/$(database)/documents/users/$(incoming().userId)).data.email))))
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().id == existing().id
+        && incoming().phoneId == existing().phoneId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Store Owner confirms booking, marks out of stock, or updates booking status
+          (isAdmin()
+            && incoming().userId == existing().userId
+            && incoming().status in ['Pending', 'Confirm Booking', 'Out of Stock', 'Cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          // Action 2: Verified Unblocked Customer cancels own active (Pending or Confirm Booking) booking
+          (existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
+            && (existing().status == 'Pending' || existing().status == 'Confirm Booking' || existing().status == 'Accepted')
+            && incoming().status == 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && isUserNotBlocked(request.auth.uid)
+            && isEmailNotDeleted())
+          ||
+          // Action 3: Verified restored customer claims their restored bookings to their new Auth UID
+          (hasMatchingRestoredClaim(existing().userId)
+            && incoming().userId == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(bookingId)
+        && (
+          isAdmin()
+          || (
+            isVerifiedUser()
+            && existing().userId == request.auth.uid
+            && isUserNotBlocked(request.auth.uid)
+            && isEmailNotDeleted()
+          )
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Booking Rate Limits (Server-Enforced Cooldown & Anti-Spam Window)
+    // -------------------------------------------------------------------------
+    match /booking_rate_limits/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (isAdmin() || (isOwner(userId) && isEmailNotDeleted()));
+      allow list, delete: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidBookingRateLimit(incoming(), userId)
+        && incoming().lastBookingAt == request.time
+        && incoming().windowStartAt == request.time
+        && incoming().countInWindow == 1
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isUserNotBlocked(request.auth.uid) && isEmailNotDeleted()));
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidBookingRateLimit(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().lastBookingAt == request.time
+        && incoming().updatedAt == request.time
+        && request.time >= existing().lastBookingAt + duration.value(8, 's')
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastBookingAt', 'windowStartAt', 'countInWindow', 'updatedAt'
+        ])
+        && (
+          (request.time >= existing().windowStartAt + duration.value(15, 'm')
+            && incoming().windowStartAt == request.time
+            && incoming().countInWindow == 1)
+          ||
+          (request.time < existing().windowStartAt + duration.value(15, 'm') + duration.value(30, 's')
+            && existing().countInWindow < 5
+            && incoming().windowStartAt == existing().windowStartAt
+            && incoming().countInWindow == existing().countInWindow + 1)
+        )
+        && (isAdmin() || (isUserNotBlocked(request.auth.uid) && isEmailNotDeleted()));
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin Device Sessions (Server-Enforced Max 4 Active Devices for Owner)
+    // -------------------------------------------------------------------------
+    match /admin_device_sessions/{docId} {
+      allow get: if isValidId(docId) && docId == 'owner' && isOwnerAdmin();
+      allow list, delete: if false;
+
+      allow create: if isValidId(docId)
+        && docId == 'owner'
+        && isOwnerAdmin()
+        && isValidAdminDeviceSessions(incoming(), docId)
+        && incoming().activeDeviceIds.size() == 1
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(docId)
+        && docId == 'owner'
+        && isOwnerAdmin()
+        && isValidAdminDeviceSessions(incoming(), docId)
+        && incoming().id == existing().id
+        && incoming().adminEmail == existing().adminEmail
+        && incoming().maxDevices == existing().maxDevices
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeDeviceIds', 'updatedAt'
+        ])
+        && (
+          // Action 1: Existing active device refresh (idempotent, preserves all active slots)
+          (incoming().activeDeviceIds == existing().activeDeviceIds)
+          ||
+          // Action 2: New device claims a free slot (strictly max 4, zero eviction of existing devices)
+          (existing().activeDeviceIds.size() < 4
+            && incoming().activeDeviceIds.size() == existing().activeDeviceIds.size() + 1
+            && incoming().activeDeviceIds.hasAll(existing().activeDeviceIds))
+          ||
+          // Action 3: Single device logs out and frees only its own slot (other devices remain intact)
+          (existing().activeDeviceIds.size() >= 1
+            && incoming().activeDeviceIds.size() == existing().activeDeviceIds.size() - 1
+            && existing().activeDeviceIds.hasAll(incoming().activeDeviceIds))
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Customer Device Bindings (Server-Enforced 1 Device = 1 Customer Gmail)
+    // -------------------------------------------------------------------------
+    match /customer_device_bindings/{deviceId} {
+      allow get: if isValidAdminDeviceId(deviceId)
+        && isVerifiedUser()
+        && (
+          isOwnerAdmin()
+          || resource == null
+          || existing().boundUid == request.auth.uid
+          || (
+            request.auth.token.email is string
+            && existing().boundEmail == request.auth.token.email.lower()
+          )
+        );
+      allow list: if isOwnerAdmin();
+
+      allow create: if isValidAdminDeviceId(deviceId)
+        && isVerifiedUser()
+        && !isOwnerAdmin()
+        && isValidCustomerDeviceBinding(incoming(), deviceId)
+        && incoming().boundUid == request.auth.uid
+        && request.auth.token.email is string
+        && incoming().boundEmail == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isUserNotBlocked(request.auth.uid)
+        && isEmailNotDeleted();
+
+      allow update: if isValidAdminDeviceId(deviceId)
+        && isVerifiedUser()
+        && !isOwnerAdmin()
+        && isValidCustomerDeviceBinding(incoming(), deviceId)
+        && request.auth.token.email is string
+        && existing().boundEmail == request.auth.token.email.lower()
+        && incoming().deviceId == existing().deviceId
+        && incoming().boundEmail == existing().boundEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().boundUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['boundUid', 'updatedAt'])
+        && isUserNotBlocked(request.auth.uid)
+        && isEmailNotDeleted();
+
+      allow delete: if isValidAdminDeviceId(deviceId)
+        && isVerifiedUser()
+        && (
+          isOwnerAdmin()
+          || (
+            !isOwnerAdmin()
+            && existing().boundUid == request.auth.uid
+            && request.auth.token.email is string
+            && existing().boundEmail == request.auth.token.email.lower()
+            && isUserNotBlocked(request.auth.uid)
+            && isEmailNotDeleted()
+          )
+        );
+    }
+  }
+}
