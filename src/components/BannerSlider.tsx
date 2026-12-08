@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Smartphone } from 'lucide-react';
 import type { Banner } from '../types/store';
-import { getSafeDisplayImageUrl } from '../utils/security';
+import {
+  resolveOptimizedDisplayImageUrl,
+  resolveResponsiveBannerSrcSet,
+} from '../utils/security';
 
 interface BannerSliderProps {
   banners: Banner[];
@@ -34,7 +37,8 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
   if (count === 0) return null;
 
   const activeBanner = banners[currentIndex] || banners[0];
-  const safeBannerImageUrl = getSafeDisplayImageUrl(activeBanner.imageUrl);
+  const safeBannerImageUrl = resolveOptimizedDisplayImageUrl(activeBanner.imageUrl);
+  const bannerSrcSet = resolveResponsiveBannerSrcSet(activeBanner.imageUrl);
   const isFullArtworkBanner =
     safeBannerImageUrl.startsWith('/assets/aistudio/') ||
     activeBanner.description.trim() === '[artwork]';
@@ -63,14 +67,21 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
           aria-label={`${activeBanner.title} — ${activeBanner.subtitle}`}
           className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
-          <div className="relative w-full bg-[#01071D] overflow-hidden flex items-center justify-center">
+          <div className="relative w-full aspect-[8/3] max-h-[460px] bg-[#01071D] overflow-hidden flex items-center justify-center">
             {safeBannerImageUrl ? (
               <img
                 key={activeBanner.id}
                 src={safeBannerImageUrl}
+                srcSet={bannerSrcSet}
+                sizes="(max-width: 640px) 100vw, 1280px"
+                width={1280}
+                height={480}
+                loading="eager"
+                decoding="sync"
+                fetchPriority={currentIndex === 0 ? 'high' : 'auto'}
                 alt={`${activeBanner.title} — ${activeBanner.subtitle}`}
                 referrerPolicy="no-referrer"
-                className="w-full h-auto max-h-[460px] object-contain object-center block transition-opacity duration-500"
+                className="w-full h-full object-contain object-center block"
               />
             ) : (
               <div className="py-14 flex items-center justify-center">
@@ -129,9 +140,14 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
               <img
                 key={activeBanner.id}
                 src={safeBannerImageUrl}
+                width={640}
+                height={360}
+                loading="eager"
+                decoding="async"
+                fetchPriority={currentIndex === 0 ? 'high' : 'auto'}
                 alt={activeBanner.title}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain object-center transition-opacity duration-500"
+                className="w-full h-full object-contain object-center"
               />
             ) : (
               <Smartphone className="w-12 h-12 text-blue-400" />
@@ -148,22 +164,22 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
             type="button"
             onClick={handlePrev}
             aria-label="Previous banner slide"
-            className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-slate-950/50 hover:bg-blue-600 text-white border border-white/15 items-center justify-center transition-colors backdrop-blur-xs"
+            className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-slate-950/50 hover:bg-blue-600 text-white border border-white/15 items-center justify-center transition-colors backdrop-blur-xs"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={handleNext}
             aria-label="Next banner slide"
-            className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-slate-950/50 hover:bg-blue-600 text-white border border-white/15 items-center justify-center transition-colors backdrop-blur-xs"
+            className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-slate-950/50 hover:bg-blue-600 text-white border border-white/15 items-center justify-center transition-colors backdrop-blur-xs"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          {/* Bottom Center Indicator Dots */}
+          {/* Bottom Center Indicator Dots (visually compact pill with generous 36px touch area) */}
           <div
-            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/40 backdrop-blur-xs"
+            className="absolute bottom-1 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 px-1.5 rounded-full bg-slate-950/40 backdrop-blur-xs"
             role="tablist"
             aria-label="Banner slide selector"
           >
@@ -180,12 +196,16 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
                     e.stopPropagation();
                     setCurrentIndex(idx);
                   }}
-                  className={`h-2 rounded-full transition-all ${
-                    active
-                      ? 'w-5 bg-white shadow-xs'
-                      : 'w-2 bg-white/50 hover:bg-white/80'
-                  }`}
-                />
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
+                >
+                  <span
+                    className={`h-2 rounded-full transition-all block ${
+                      active
+                        ? 'w-5 bg-white shadow-xs'
+                        : 'w-2 bg-white/60 hover:bg-white/90'
+                    }`}
+                  />
+                </button>
               );
             })}
           </div>

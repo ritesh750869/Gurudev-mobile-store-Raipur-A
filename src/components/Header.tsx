@@ -94,8 +94,12 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden bg-white ring-1 ring-slate-200/90 shadow-sm shrink-0 flex items-center justify-center">
             <img
-              src="/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.png"
+              src="/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.webp"
               alt="Gurudev Mobile Store Logo"
+              width={44}
+              height={44}
+              decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover object-center scale-[1.46] select-none pointer-events-none"
             />
           </span>
@@ -153,7 +157,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenSearch}
             aria-label="Search mobile phones"
-            className="w-10 h-10 rounded-full border border-slate-200 text-slate-600 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/60 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="w-11 h-11 rounded-full border border-slate-200 text-slate-600 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/60 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <Search className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -185,7 +189,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Open menu"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              className="w-10 h-10 rounded-full border border-slate-200 text-slate-700 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/60 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="w-11 h-11 rounded-full border border-slate-200 text-slate-700 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/60 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <MoreVertical className="w-5 h-5" aria-hidden="true" />
             </button>

@@ -1,20 +1,42 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { Search } from 'lucide-react';
-import { AboutView, ContactView } from './components/AboutContactViews';
-import { AdminDashboard } from './components/AdminDashboard';
-import { AuthModal } from './components/AuthModal';
 import { BannerSlider } from './components/BannerSlider';
-import { BookingModal } from './components/BookingModal';
-import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { Header, type ActiveView } from './components/Header';
-import { MyBookingsView } from './components/MyBookingsView';
 import { PhoneCard } from './components/PhoneCard';
-import { PhoneSpecsModal } from './components/PhoneSpecsModal';
-import { PrivacyPolicyView } from './components/PrivacyPolicyView';
-import { TermsConditionsView } from './components/TermsConditionsView';
 import { DEFAULT_BANNERS, DEFAULT_PHONE_BRANDS } from './data/defaultBanners';
 import { DEFAULT_PHONES } from './data/defaultPhones';
+
+const AboutView = lazy(() =>
+  import('./components/AboutContactViews').then((m) => ({ default: m.AboutView }))
+);
+const ContactView = lazy(() =>
+  import('./components/AboutContactViews').then((m) => ({ default: m.ContactView }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const BookingModal = lazy(() =>
+  import('./components/BookingModal').then((m) => ({ default: m.BookingModal }))
+);
+const DeleteAccountModal = lazy(() =>
+  import('./components/DeleteAccountModal').then((m) => ({ default: m.DeleteAccountModal }))
+);
+const MyBookingsView = lazy(() =>
+  import('./components/MyBookingsView').then((m) => ({ default: m.MyBookingsView }))
+);
+const PhoneSpecsModal = lazy(() =>
+  import('./components/PhoneSpecsModal').then((m) => ({ default: m.PhoneSpecsModal }))
+);
+const PrivacyPolicyView = lazy(() =>
+  import('./components/PrivacyPolicyView').then((m) => ({ default: m.PrivacyPolicyView }))
+);
+const TermsConditionsView = lazy(() =>
+  import('./components/TermsConditionsView').then((m) => ({ default: m.TermsConditionsView }))
+);
 import {
   ADMIN_EMAIL,
   AdminDeviceLimitExceededError,
@@ -963,6 +985,9 @@ export default function App() {
         {/* HOME VIEW */}
         {activeView === 'home' && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-7">
+            <h1 className="sr-only">
+              Gurudev Mobile Store — Mobile Phone Booking
+            </h1>
             {/* Auto-Rotating Top Hero Banner Slider */}
             <BannerSlider
               banners={storefrontBanners}
@@ -1080,7 +1105,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setBrandFilter('All')}
-                    className="text-xs font-semibold px-3 py-1 rounded-full bg-white border border-blue-200 text-[#0B46C8] hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0"
+                    className="text-xs font-semibold px-3.5 py-2 min-h-[36px] rounded-full bg-white border border-blue-200 text-[#0B46C8] hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     Show All
                   </button>
@@ -1111,10 +1136,11 @@ export default function App() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-                  {homeFilteredPhones.map((phone) => (
+                  {homeFilteredPhones.map((phone, idx) => (
                     <PhoneCard
                       key={phone.id}
                       phone={phone}
+                      priority={idx < 2}
                       onBook={handleBookClick}
                       onViewSpecs={setSpecsPhone}
                     />
@@ -1160,7 +1186,7 @@ export default function App() {
                     key={brand}
                     type="button"
                     onClick={() => setBrandFilter(brand)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       brandFilter === brand
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1177,7 +1203,7 @@ export default function App() {
                     key={status}
                     type="button"
                     onClick={() => setAvailabilityFilter(status)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       availabilityFilter === status
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1211,10 +1237,11 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {filteredPhones.map((phone) => (
+                {filteredPhones.map((phone, idx) => (
                   <PhoneCard
                     key={phone.id}
                     phone={phone}
+                    priority={idx < 2}
                     onBook={handleBookClick}
                     onViewSpecs={setSpecsPhone}
                   />
@@ -1224,79 +1251,88 @@ export default function App() {
           </section>
         )}
 
-        {/* MY BOOKINGS VIEW */}
-        {activeView === 'bookings' && (
-          <MyBookingsView
-            userProfile={userProfile}
-            bookings={userBookings}
-            phones={storefrontPhones}
-            loading={bookingsLoading}
-            errorMessage={bookingsError}
-            onOpenAuth={() => {
-              setAccountDeletedNotice(false);
-              setAuthIntent('customer');
-              setAuthModalOpen(true);
-            }}
-            onBrowsePhones={() => setActiveView('phones')}
-            onCancelBooking={handleCancelBooking}
-          />
-        )}
+        {/* LAZY-LOADED SECONDARY VIEWS */}
+        <Suspense
+          fallback={
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full border-3 border-blue-200 border-t-blue-600 animate-spin" aria-label="Loading view" />
+            </div>
+          }
+        >
+          {/* MY BOOKINGS VIEW */}
+          {activeView === 'bookings' && (
+            <MyBookingsView
+              userProfile={userProfile}
+              bookings={userBookings}
+              phones={storefrontPhones}
+              loading={bookingsLoading}
+              errorMessage={bookingsError}
+              onOpenAuth={() => {
+                setAccountDeletedNotice(false);
+                setAuthIntent('customer');
+                setAuthModalOpen(true);
+              }}
+              onBrowsePhones={() => setActiveView('phones')}
+              onCancelBooking={handleCancelBooking}
+            />
+          )}
 
-        {/* ABOUT VIEW */}
-        {activeView === 'about' && (
-          <AboutView onBrowsePhones={() => setActiveView('phones')} />
-        )}
+          {/* ABOUT VIEW */}
+          {activeView === 'about' && (
+            <AboutView onBrowsePhones={() => setActiveView('phones')} />
+          )}
 
-        {/* CONTACT VIEW */}
-        {activeView === 'contact' && <ContactView />}
+          {/* CONTACT VIEW */}
+          {activeView === 'contact' && <ContactView />}
 
-        {/* PRIVACY POLICY VIEW */}
-        {activeView === 'privacy' && <PrivacyPolicyView />}
+          {/* PRIVACY POLICY VIEW */}
+          {activeView === 'privacy' && <PrivacyPolicyView />}
 
-        {/* TERMS & CONDITIONS VIEW */}
-        {activeView === 'terms' && <TermsConditionsView />}
+          {/* TERMS & CONDITIONS VIEW */}
+          {activeView === 'terms' && <TermsConditionsView />}
 
-        {/* OWNER / ADMIN PANEL (Strictly Owner-Only) */}
-        {activeView === 'admin' && isAdmin && (
-          <AdminDashboard
-            phones={adminPhones}
-            phoneBrands={adminBrands}
-            banners={adminBanners}
-            bookings={visibleAdminBookings}
-            users={visibleAdminUsers}
-            userBlocks={adminUserBlocks}
-            deletedUserArchives={adminDeletedUsers}
-            errorMessage={adminError}
-            onSavePhone={upsertPhone}
-            onDeletePhone={deletePhoneDoc}
-            onSavePhoneBrand={upsertPhoneBrand}
-            onDeletePhoneBrand={deletePhoneBrandDoc}
-            onSeedPhoneBrands={seedDefaultPhoneBrandsIfEmpty}
-            onSaveBanner={upsertBanner}
-            onDeleteBanner={deleteBannerDoc}
-            onSeedBanners={seedDefaultBannersIfEmpty}
-            onUpdateBookingStatus={(id: string, status: BookingStatus) =>
-              updateBookingStatusDoc(id, status)
-            }
-            onBlockUser={blockCustomerUser}
-            onUnblockUser={unblockCustomerUser}
-            onRestoreDeletedUser={(archive) =>
-              restoreDeletedUserAccount(
-                archive,
-                adminPhones.length > 0 ? adminPhones : DEFAULT_PHONES
-              )
-            }
-            onPermanentDeleteArchivedUser={permanentlyDeleteArchivedAccount}
-            onSeedCatalog={seedDefaultPhonesIfEmpty}
-            onExitAdmin={() => setActiveView('home')}
-            onLogout={handleLogout}
-          />
-        )}
+          {/* OWNER / ADMIN PANEL (Strictly Owner-Only) */}
+          {activeView === 'admin' && isAdmin && (
+            <AdminDashboard
+              phones={adminPhones}
+              phoneBrands={adminBrands}
+              banners={adminBanners}
+              bookings={visibleAdminBookings}
+              users={visibleAdminUsers}
+              userBlocks={adminUserBlocks}
+              deletedUserArchives={adminDeletedUsers}
+              errorMessage={adminError}
+              onSavePhone={upsertPhone}
+              onDeletePhone={deletePhoneDoc}
+              onSavePhoneBrand={upsertPhoneBrand}
+              onDeletePhoneBrand={deletePhoneBrandDoc}
+              onSeedPhoneBrands={seedDefaultPhoneBrandsIfEmpty}
+              onSaveBanner={upsertBanner}
+              onDeleteBanner={deleteBannerDoc}
+              onSeedBanners={seedDefaultBannersIfEmpty}
+              onUpdateBookingStatus={(id: string, status: BookingStatus) =>
+                updateBookingStatusDoc(id, status)
+              }
+              onBlockUser={blockCustomerUser}
+              onUnblockUser={unblockCustomerUser}
+              onRestoreDeletedUser={(archive) =>
+                restoreDeletedUserAccount(
+                  archive,
+                  adminPhones.length > 0 ? adminPhones : DEFAULT_PHONES
+                )
+              }
+              onPermanentDeleteArchivedUser={permanentlyDeleteArchivedAccount}
+              onSeedCatalog={seedDefaultPhonesIfEmpty}
+              onExitAdmin={() => setActiveView('home')}
+              onLogout={handleLogout}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* Clean Footer (No bottom navigation menus or admin links) */}
       <footer className="bg-white border-t border-slate-200 mt-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
           <span className="font-display font-bold text-sm text-slate-900">
             Gurudev Mobile Store
           </span>
@@ -1306,61 +1342,71 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Modals */}
-      <AuthModal
-        isOpen={authModalOpen}
-        intent={authIntent}
-        blockedRecord={blockedAuthNotice}
-        deletedRecord={deletedAuthNotice}
-        accountDeletedNotice={accountDeletedNotice}
-        adminDeviceLimitNotice={adminDeviceLimitNotice}
-        customerDeviceLimitNotice={customerDeviceLimitNotice}
-        onClose={() => {
-          setAuthModalOpen(false);
-          blockedNoticeActiveRef.current = false;
-          deletedNoticeActiveRef.current = false;
-          adminDeviceLimitActiveRef.current = false;
-          customerDeviceLimitActiveRef.current = false;
-          setBlockedAuthNotice(null);
-          setDeletedAuthNotice(null);
-          setAccountDeletedNotice(false);
-          setAdminDeviceLimitNotice(false);
-          setCustomerDeviceLimitNotice(false);
-          setPendingBookPhone(null);
-        }}
-        onSuccess={handleAuthSuccess}
-      />
+      {/* Lazy-Loaded Modals (downloaded only when opened) */}
+      <Suspense fallback={null}>
+        {authModalOpen && (
+          <AuthModal
+            isOpen={authModalOpen}
+            intent={authIntent}
+            blockedRecord={blockedAuthNotice}
+            deletedRecord={deletedAuthNotice}
+            accountDeletedNotice={accountDeletedNotice}
+            adminDeviceLimitNotice={adminDeviceLimitNotice}
+            customerDeviceLimitNotice={customerDeviceLimitNotice}
+            onClose={() => {
+              setAuthModalOpen(false);
+              blockedNoticeActiveRef.current = false;
+              deletedNoticeActiveRef.current = false;
+              adminDeviceLimitActiveRef.current = false;
+              customerDeviceLimitActiveRef.current = false;
+              setBlockedAuthNotice(null);
+              setDeletedAuthNotice(null);
+              setAccountDeletedNotice(false);
+              setAdminDeviceLimitNotice(false);
+              setCustomerDeviceLimitNotice(false);
+              setPendingBookPhone(null);
+            }}
+            onSuccess={handleAuthSuccess}
+          />
+        )}
 
-      <PhoneSpecsModal
-        phone={specsPhone}
-        onClose={() => setSpecsPhone(null)}
-        onBook={handleBookClick}
-      />
+        {specsPhone && (
+          <PhoneSpecsModal
+            phone={specsPhone}
+            onClose={() => setSpecsPhone(null)}
+            onBook={handleBookClick}
+          />
+        )}
 
-      <BookingModal
-        phone={bookingPhone}
-        userProfile={userProfile}
-        emailVerified={Boolean(firebaseUser?.emailVerified)}
-        hasRemoteCatalog={hasRemoteCatalog}
-        onClose={() => setBookingPhone(null)}
-        onBackToHome={() => {
-          setBookingPhone(null);
-          setActiveView('home');
-        }}
-        onSubmitBooking={handleCreateBooking}
-        onViewMyBookings={() => setActiveView('bookings')}
-        onOpenGoogleAuth={() => {
-          setBookingPhone(null);
-          setAuthIntent('customer');
-          setAuthModalOpen(true);
-        }}
-      />
+        {bookingPhone && (
+          <BookingModal
+            phone={bookingPhone}
+            userProfile={userProfile}
+            emailVerified={Boolean(firebaseUser?.emailVerified)}
+            hasRemoteCatalog={hasRemoteCatalog}
+            onClose={() => setBookingPhone(null)}
+            onBackToHome={() => {
+              setBookingPhone(null);
+              setActiveView('home');
+            }}
+            onSubmitBooking={handleCreateBooking}
+            onViewMyBookings={() => setActiveView('bookings')}
+            onOpenGoogleAuth={() => {
+              setBookingPhone(null);
+              setAuthIntent('customer');
+              setAuthModalOpen(true);
+            }}
+          />
+        )}
 
-      <DeleteAccountModal
-        isOpen={deleteAccountModalOpen}
-        onClose={() => setDeleteAccountModalOpen(false)}
-        onConfirm={handleConfirmDeleteAccount}
-      />
+        {deleteAccountModalOpen && (
+          <DeleteAccountModal
+            isOpen={deleteAccountModalOpen}
+            onClose={() => setDeleteAccountModalOpen(false)}
+            onConfirm={handleConfirmDeleteAccount}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

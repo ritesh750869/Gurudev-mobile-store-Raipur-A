@@ -88,6 +88,8 @@ import {
   getStoredCustomerDeviceId,
   isDualAdminDeviceEmail,
   isPrivateOrLoopbackHost,
+  resolveOptimizedDisplayImageUrl,
+  resolveResponsiveBannerSrcSet,
   isValidAdminDeviceId,
   isValidSafeImageUrl,
   normalizeEmailToDeletedAccountId,
@@ -2185,8 +2187,33 @@ test('pathToActiveView and activeViewToPath support Netlify direct URLs, aliases
   assert.equal(activeViewToPath('admin'), '/admin');
 });
 
+test('resolveOptimizedDisplayImageUrl upgrades bundled local PNG/JPG URLs to WebP and provides responsive banner srcSet', () => {
+  assert.equal(
+    resolveOptimizedDisplayImageUrl('/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.png'),
+    '/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.webp'
+  );
+  assert.equal(
+    resolveOptimizedDisplayImageUrl('/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.png'),
+    '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp'
+  );
+  assert.equal(
+    resolveOptimizedDisplayImageUrl('/src/assets/images/phone_iphone_16_pro_1795585104988.jpg'),
+    '/src/assets/images/phone_iphone_16_pro_1795585104988.webp'
+  );
+  // External HTTPS URLs stay intact; unsafe protocols stay blocked
+  assert.equal(
+    resolveOptimizedDisplayImageUrl('https://cdn.example.com/phone.webp'),
+    'https://cdn.example.com/phone.webp'
+  );
+  assert.equal(resolveOptimizedDisplayImageUrl('javascript:alert(1)'), '');
 
-
-
-
-
+  const bannerSrcSet = resolveResponsiveBannerSrcSet(
+    '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.png'
+  );
+  assert.match(bannerSrcSet || '', /640w/);
+  assert.match(bannerSrcSet || '', /1280w/);
+  assert.equal(
+    resolveResponsiveBannerSrcSet('https://cdn.example.com/custom-banner.webp'),
+    undefined
+  );
+});

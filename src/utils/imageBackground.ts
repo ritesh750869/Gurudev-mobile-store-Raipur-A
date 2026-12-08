@@ -402,10 +402,35 @@ function renderCroppedCanvas(
 }
 
 const processedUrlCache = new Map<string, Promise<string>>();
+let backgroundWorkQueue: Promise<void> = Promise.resolve();
+
+function waitForIdleSlice(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
+        .requestIdleCallback(() => resolve(), { timeout: 2000 });
+    } else {
+      setTimeout(resolve, 120);
+    }
+  });
+}
+
+function runSerializedIdleTask<T>(work: () => Promise<T>): Promise<T> {
+  const next = backgroundWorkQueue.then(async () => {
+    await waitForIdleSlice();
+    return work();
+  });
+  backgroundWorkQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 /**
  * Automatically strips white or colored backgrounds from any phone image URL
  * and caches a transparent Blob URL for smooth reuse across cards and modals.
+ * Serialized on browser idle slices so mobile LCP and Total Blocking Time stay fast.
  * Falls back safely to the original URL if an external host blocks CORS canvas reads.
  */
 export function getCleanStudioPhoneUrl(src: string): Promise<string> {
@@ -416,7 +441,7 @@ export function getCleanStudioPhoneUrl(src: string): Promise<string> {
   const cached = processedUrlCache.get(safeSrc);
   if (cached) return cached;
 
-  const task = (async () => {
+  const task = runSerializedIdleTask(async () => {
     try {
       const needsCrossOrigin = safeSrc.startsWith('https://');
       const img = await loadBrowserImage(
@@ -424,7 +449,7 @@ export function getCleanStudioPhoneUrl(src: string): Promise<string> {
         needsCrossOrigin ? 'anonymous' : undefined
       );
 
-      const maxDim = 720;
+      const maxDim = 512;
       const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
       const w = Math.max(1, Math.round((img.naturalWidth || 400) * scale));
       const h = Math.max(1, Math.round((img.naturalHeight || 300) * scale));
@@ -440,7 +465,6 @@ export function getCleanStudioPhoneUrl(src: string): Promise<string> {
       const result = stripBackgroundFromImageData(imageData.data, w, h);
 
       if (!result.changed) {
-        // Even if already transparent, tight-crop only if bounds exist & margins are excessive
         return safeSrc;
       }
 
@@ -448,7 +472,7 @@ export function getCleanStudioPhoneUrl(src: string): Promise<string> {
       const outputCanvas = renderCroppedCanvas(canvas, result.foregroundBounds);
 
       const blob = await new Promise<Blob | null>((resolve) =>
-        outputCanvas.toBlob(resolve, 'image/webp', 0.9)
+        outputCanvas.toBlob(resolve, 'image/webp', 0.88)
       );
       if (!blob) {
         return outputCanvas.toDataURL('image/png');
@@ -457,7 +481,7 @@ export function getCleanStudioPhoneUrl(src: string): Promise<string> {
     } catch {
       return safeSrc;
     }
-  })();
+  });
 
   processedUrlCache.set(safeSrc, task);
   return task;

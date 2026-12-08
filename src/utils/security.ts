@@ -138,6 +138,43 @@ export function getSafeDisplayImageUrl(rawUrl: string): string {
   return '';
 }
 
+const OPTIMIZED_LOCAL_ASSET_MAP: Record<string, string> = {
+  '/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.png':
+    '/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.webp',
+  '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.png':
+    '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp',
+  '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.png':
+    '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp',
+  '/src/assets/images/hero_flagship_phones_1795585104989.jpg':
+    '/src/assets/images/hero_flagship_phones_1795585104989.webp',
+  '/src/assets/images/phone_iphone_16_pro_1795585104988.jpg':
+    '/src/assets/images/phone_iphone_16_pro_1795585104988.webp',
+  '/src/assets/images/phone_galaxy_s24_1795585102758.jpg':
+    '/src/assets/images/phone_galaxy_s24_1795585102758.webp',
+  '/src/assets/images/phone_pixel_9_1795585105092.jpg':
+    '/src/assets/images/phone_pixel_9_1795585105092.webp',
+  '/src/assets/images/phone_oneplus_13r_1795585106041.jpg':
+    '/src/assets/images/phone_oneplus_13r_1795585106041.webp',
+};
+
+const RESPONSIVE_BANNER_SRCSET_MAP: Record<string, string> = {
+  '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp':
+    '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3-640.webp 640w, /assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp 1280w',
+  '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp':
+    '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed-640.webp 640w, /assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp 1280w',
+};
+
+export function resolveOptimizedDisplayImageUrl(rawUrl: string): string {
+  const safe = getSafeDisplayImageUrl(rawUrl);
+  if (!safe) return '';
+  return OPTIMIZED_LOCAL_ASSET_MAP[safe] || safe;
+}
+
+export function resolveResponsiveBannerSrcSet(url: string): string | undefined {
+  const optimized = resolveOptimizedDisplayImageUrl(url);
+  return RESPONSIVE_BANNER_SRCSET_MAP[optimized];
+}
+
 const INTERNAL_TECHNICAL_PATTERN =
   /(?:FirebaseError|Firestore|projects\/|databases\/|documents\/|https?:\/\/|at\s+\w+\s*\(|\bstack\b|\buid\b|authInfo)/i;
 

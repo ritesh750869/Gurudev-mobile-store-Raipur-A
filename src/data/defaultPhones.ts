@@ -1,6 +1,6 @@
 import type { Phone } from '../types/store';
 
-export const HERO_BANNER_IMAGE = '/src/assets/images/hero_flagship_phones_1795585104989.jpg';
+export const HERO_BANNER_IMAGE = '/src/assets/images/hero_flagship_phones_1795585104989.webp';
 
 export const DEFAULT_PHONES: Phone[] = [
   {
@@ -8,7 +8,7 @@ export const DEFAULT_PHONES: Phone[] = [
     name: 'iPhone 16 Pro',
     brand: 'Apple',
     price: 119900,
-    imageUrl: '/src/assets/images/phone_iphone_16_pro_1795585104988.jpg',
+    imageUrl: '/src/assets/images/phone_iphone_16_pro_1795585104988.webp',
     status: 'Available',
     published: true,
     featured: true,
@@ -27,7 +27,7 @@ export const DEFAULT_PHONES: Phone[] = [
     name: 'Samsung Galaxy S24',
     brand: 'Samsung',
     price: 99999,
-    imageUrl: '/src/assets/images/phone_galaxy_s24_1795585102758.jpg',
+    imageUrl: '/src/assets/images/phone_galaxy_s24_1795585102758.webp',
     status: 'Available',
     published: true,
     featured: true,
@@ -46,7 +46,7 @@ export const DEFAULT_PHONES: Phone[] = [
     name: 'Google Pixel 9',
     brand: 'Google',
     price: 79999,
-    imageUrl: '/src/assets/images/phone_pixel_9_1795585105092.jpg',
+    imageUrl: '/src/assets/images/phone_pixel_9_1795585105092.webp',
     status: 'Available',
     published: true,
     featured: true,
@@ -65,7 +65,7 @@ export const DEFAULT_PHONES: Phone[] = [
     name: 'OnePlus 13R',
     brand: 'OnePlus',
     price: 69999,
-    imageUrl: '/src/assets/images/phone_oneplus_13r_1795585106041.jpg',
+    imageUrl: '/src/assets/images/phone_oneplus_13r_1795585106041.webp',
     status: 'Out of Stock',
     published: true,
     featured: true,

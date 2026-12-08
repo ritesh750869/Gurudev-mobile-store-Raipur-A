@@ -76,7 +76,7 @@ import {
 } from '../services/firebase';
 import { processUploadedPhoneImageFile } from '../utils/imageBackground';
 import {
-  getSafeDisplayImageUrl,
+  resolveOptimizedDisplayImageUrl,
   validateUploadedImageFile,
 } from '../utils/security';
 import { PhoneStudioImage } from './PhoneStudioImage';
@@ -123,7 +123,7 @@ const emptyPhoneForm = (): PhoneFormInput => ({
   name: '',
   brand: '',
   price: '',
-  imageUrl: '/src/assets/images/phone_iphone_16_pro_1795585104988.jpg',
+  imageUrl: '/src/assets/images/phone_iphone_16_pro_1795585104988.webp',
   status: 'Available',
   published: true,
   featured: false,
@@ -150,7 +150,7 @@ const emptyBannerForm = (): BannerFormInput => ({
   ctaLabel: 'Book Now',
   brandTag: '',
   targetBrand: '',
-  imageUrl: '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.png',
+  imageUrl: '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp',
   active: true,
   sortOrder: '0',
 });
@@ -158,34 +158,34 @@ const emptyBannerForm = (): BannerFormInput => ({
 const PRESET_BANNER_IMAGES = [
   {
     label: 'iPhone 16 Pro Banner',
-    url: '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.png',
+    url: '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp',
   },
   {
     label: 'iQOO Neo 10R 5G Banner',
-    url: '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.png',
+    url: '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp',
   },
 ];
 
 const PRESET_PHONE_IMAGES = [
   {
     label: 'Hero Flagship Trio',
-    url: '/src/assets/images/hero_flagship_phones_1795585104989.jpg',
+    url: '/src/assets/images/hero_flagship_phones_1795585104989.webp',
   },
   {
     label: 'Titanium Blue Flagship',
-    url: '/src/assets/images/phone_iphone_16_pro_1795585104988.jpg',
+    url: '/src/assets/images/phone_iphone_16_pro_1795585104988.webp',
   },
   {
     label: 'Graphite Black Ultra',
-    url: '/src/assets/images/phone_galaxy_s24_1795585102758.jpg',
+    url: '/src/assets/images/phone_galaxy_s24_1795585102758.webp',
   },
   {
     label: 'Obsidian Camera Bar',
-    url: '/src/assets/images/phone_pixel_9_1795585105092.jpg',
+    url: '/src/assets/images/phone_pixel_9_1795585105092.webp',
   },
   {
     label: 'Emerald Glass Pro',
-    url: '/src/assets/images/phone_oneplus_13r_1795585106041.jpg',
+    url: '/src/assets/images/phone_oneplus_13r_1795585106041.webp',
   },
 ];
 
@@ -213,7 +213,12 @@ async function compressImageFile(file: File): Promise<string> {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
+        const webpDataUrl = canvas.toDataURL('image/webp', 0.82);
+        resolve(
+          webpDataUrl.startsWith('data:image/webp')
+            ? webpDataUrl
+            : canvas.toDataURL('image/jpeg', 0.8)
+        );
       };
       img.onerror = () => reject(new Error('Invalid image file.'));
       img.src = String(reader.result);
@@ -2496,10 +2501,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     <div className="flex flex-col sm:flex-row gap-4 items-start">
                       <div className="w-32 h-20 rounded-xl bg-[#040B24] border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
-                        {getSafeDisplayImageUrl(bannerForm.imageUrl) ? (
+                        {resolveOptimizedDisplayImageUrl(bannerForm.imageUrl) ? (
                           <img
-                            src={getSafeDisplayImageUrl(bannerForm.imageUrl)}
+                            src={resolveOptimizedDisplayImageUrl(bannerForm.imageUrl)}
                             alt="Banner preview"
+                            width={128}
+                            height={80}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
@@ -2601,10 +2610,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <tr key={banner.id} className="hover:bg-slate-50/70">
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-3">
-                                {getSafeDisplayImageUrl(banner.imageUrl) ? (
+                                {resolveOptimizedDisplayImageUrl(banner.imageUrl) ? (
                                   <img
-                                    src={getSafeDisplayImageUrl(banner.imageUrl)}
+                                    src={resolveOptimizedDisplayImageUrl(banner.imageUrl)}
                                     alt={banner.title}
+                                    width={80}
+                                    height={48}
+                                    loading="lazy"
+                                    decoding="async"
                                     referrerPolicy="no-referrer"
                                     className="w-20 h-12 rounded-lg object-cover bg-[#040B24] border border-slate-200 shrink-0"
                                   />
@@ -4504,8 +4517,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-200 bg-white shrink-0 flex items-center justify-center">
                     <img
-                      src="/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.png"
+                      src="/assets/aistudio/Picsart_26-11-30_06-05-58-505_08902bc3.webp"
                       alt="Gurudev Mobile Store Logo"
+                      width={48}
+                      height={48}
+                      decoding="async"
                       className="w-full h-full object-cover object-center scale-[1.46]"
                     />
                   </div>

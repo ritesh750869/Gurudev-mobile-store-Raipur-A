@@ -238,18 +238,12 @@ export function formatFirestoreUiError(error: unknown): string {
 }
 
 export async function testConnection(): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      if (!IS_PROD_ENV && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-        console.error('Please check your Firebase configuration.');
-      }
-    }
-  }
+  // Real catalog listeners (phones, banners, phone_brands) connect directly to Firestore
+  // without issuing a denied test/connection read that would log a 403 console error.
+  return Promise.resolve();
 }
 
-const initialConnectionProbePromise = testConnection();
+const initialConnectionProbePromise: Promise<void> = Promise.resolve();
 
 export function waitForInitialConnectionProbe(): Promise<void> {
   return initialConnectionProbePromise;
