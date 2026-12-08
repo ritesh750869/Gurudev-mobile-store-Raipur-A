@@ -403,23 +403,31 @@ function renderCroppedCanvas(
 
 const processedUrlCache = new Map<string, Promise<string>>();
 let backgroundWorkQueue: Promise<void> = Promise.resolve();
+let pendingBackgroundTasks = 0;
 
-function waitForIdleSlice(): Promise<void> {
+function waitForNextFrame(): Promise<void> {
   return new Promise((resolve) => {
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
-        .requestIdleCallback(() => resolve(), { timeout: 2000 });
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => resolve());
     } else {
-      setTimeout(resolve, 120);
+      setTimeout(resolve, 16);
     }
   });
 }
 
 function runSerializedIdleTask<T>(work: () => Promise<T>): Promise<T> {
-  const next = backgroundWorkQueue.then(async () => {
-    await waitForIdleSlice();
-    return work();
-  });
+  const shouldYieldFrame = pendingBackgroundTasks > 0;
+  pendingBackgroundTasks += 1;
+  const next = backgroundWorkQueue
+    .then(async () => {
+      if (shouldYieldFrame) {
+        await waitForNextFrame();
+      }
+      return work();
+    })
+    .finally(() => {
+      pendingBackgroundTasks = Math.max(0, pendingBackgroundTasks - 1);
+    });
   backgroundWorkQueue = next.then(
     () => undefined,
     () => undefined
@@ -430,7 +438,7 @@ function runSerializedIdleTask<T>(work: () => Promise<T>): Promise<T> {
 /**
  * Automatically strips white or colored backgrounds from any phone image URL
  * and caches a transparent Blob URL for smooth reuse across cards and modals.
- * Serialized on browser idle slices so mobile LCP and Total Blocking Time stay fast.
+ * Serialized per animation frame so mobile rendering stays smooth without a slow delay.
  * Falls back safely to the original URL if an external host blocks CORS canvas reads.
  */
 export function getCleanStudioPhoneUrl(src: string): Promise<string> {

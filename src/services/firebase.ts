@@ -1,10 +1,5 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
-  initializeAppCheck,
-  ReCaptchaV3Provider,
-  type AppCheck,
-} from 'firebase/app-check';
-import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
   browserSessionPersistence,
@@ -13,6 +8,7 @@ import {
   GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
+  onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
   signOut,
@@ -76,6 +72,7 @@ import {
   sanitizeArchivedBookingSnapshot,
   sanitizeText,
   slugifyPhoneId,
+  sortStorefrontPhones,
   validateBookingInput,
   validateUserBlockInput,
 } from '../utils/bookingLogic';
@@ -130,26 +127,30 @@ export const APP_CHECK_SITE_KEY = resolveAppCheckSiteKey(
   (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey
 );
 
-export const appCheck: AppCheck | null = (() => {
-  if (typeof window === 'undefined' || !APP_CHECK_SITE_KEY) {
-    return null;
-  }
-  try {
-    return initializeAppCheck(app, {
-      provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
-      isTokenAutoRefreshEnabled: true,
+let appCheckInstance: unknown = null;
+
+if (typeof window !== 'undefined' && APP_CHECK_SITE_KEY) {
+  void import('firebase/app-check')
+    .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+      appCheckInstance = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
+        isTokenAutoRefreshEnabled: true,
+      });
+    })
+    .catch((err) => {
+      if (!IS_PROD_ENV) {
+        console.warn('App Check initialization skipped:', err);
+      }
     });
-  } catch (err) {
-    if (!IS_PROD_ENV) {
-      console.warn('App Check initialization skipped:', err);
-    }
-    return null;
-  }
-})();
+}
+
+export const appCheck = appCheckInstance;
 
 export function isAppCheckConfigured(): boolean {
-  return Boolean(appCheck);
+  return Boolean(APP_CHECK_SITE_KEY || appCheckInstance);
 }
+
+export { deleteUser, onAuthStateChanged, signOut };
 
 export const db = (() => {
   try {
@@ -1776,17 +1777,11 @@ export function subscribePublishedPhones(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'phones';
-  const q = query(collection(db, path), where('published', '==', true), limit(200));
+  const q = query(collection(db, path), where('published', '==', true), limit(500));
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs
-        .map((d) => mapPhoneDoc(d.data()))
-        .sort(
-          (a, b) =>
-            (b.featured ? 1 : 0) - (a.featured ? 1 : 0) ||
-            a.name.localeCompare(b.name)
-        );
+      const list = sortStorefrontPhones(snap.docs.map((d) => mapPhoneDoc(d.data())));
       onData(list, snap.docs.length > 0);
     },
     (error) => reportSnapshotError(error, OperationType.LIST, path, onError)
@@ -1798,7 +1793,7 @@ export function subscribeAllPhones(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'phones';
-  const q = query(collection(db, path), limit(300));
+  const q = query(collection(db, path), limit(500));
   return onSnapshot(
     q,
     (snap) => {

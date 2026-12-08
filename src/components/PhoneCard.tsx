@@ -36,10 +36,10 @@ export const PhoneCard: React.FC<PhoneCardProps> = ({
       {/* Centered Model Name & Royal Blue INR Price matching reference */}
       <div className="w-full flex-1 flex flex-col justify-between gap-3">
         <div className="space-y-1 min-w-0">
-          <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 leading-snug truncate">
+          <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 leading-6 h-6 truncate">
             {phone.name}
           </h3>
-          <p className="font-mono font-bold text-lg text-[#0B46C8] tabular-nums">
+          <p className="font-mono font-bold text-lg text-[#0B46C8] leading-7 h-7 tabular-nums">
             {formatINR(phone.price)}
           </p>
           {!isAvailable && (

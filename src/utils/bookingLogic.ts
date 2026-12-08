@@ -273,6 +273,49 @@ export function canUserCancelBooking(status: BookingStatus): boolean {
   return normalized === 'Pending' || normalized === 'Confirm Booking';
 }
 
+export function normalizeBrandKey(brand: string): string {
+  const cleaned = (brand || '').trim().toLowerCase();
+  if (cleaned === 'iphone') return 'apple';
+  return cleaned;
+}
+
+export function matchesPhoneBrand(phoneBrand: string, selectedBrand: string): boolean {
+  const selected = (selectedBrand || '').trim();
+  if (!selected || selected.toLowerCase() === 'all') return true;
+  return normalizeBrandKey(phoneBrand) === normalizeBrandKey(selected);
+}
+
+export function dedupeBrandNames(brands: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of brands) {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) continue;
+    const key = normalizeBrandKey(trimmed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+}
+
+export function sortStorefrontPhones(phones: Phone[]): Phone[] {
+  return [...phones].sort((a, b) => {
+    const nameDiff = (a.name || '')
+      .trim()
+      .localeCompare((b.name || '').trim(), 'en', {
+        sensitivity: 'base',
+        numeric: true,
+      });
+    if (nameDiff !== 0) return nameDiff;
+    const brandDiff = (a.brand || '')
+      .trim()
+      .localeCompare((b.brand || '').trim(), 'en', { sensitivity: 'base' });
+    if (brandDiff !== 0) return brandDiff;
+    return (a.id || '').localeCompare(b.id || '', 'en', { sensitivity: 'base' });
+  });
+}
+
 export function filterPhones(
   phones: Phone[],
   options: {
@@ -283,13 +326,13 @@ export function filterPhones(
   }
 ): Phone[] {
   const query = (options.searchQuery || '').trim().toLowerCase();
-  const brand = options.brand || 'All';
+  const brand = (options.brand || 'All').trim();
   const availability = options.availability || 'All';
   const onlyPublished = options.onlyPublished ?? true;
 
   return phones.filter((phone) => {
     if (onlyPublished && !phone.published) return false;
-    if (brand !== 'All' && phone.brand.toLowerCase() !== brand.toLowerCase()) return false;
+    if (!matchesPhoneBrand(phone.brand, brand)) return false;
     if (availability !== 'All' && phone.status !== availability) return false;
     if (query) {
       const haystack = [

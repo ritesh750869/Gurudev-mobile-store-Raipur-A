@@ -1,11 +1,48 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { Search } from 'lucide-react';
 import { BannerSlider } from './components/BannerSlider';
 import { Header, type ActiveView } from './components/Header';
 import { PhoneCard } from './components/PhoneCard';
 import { DEFAULT_BANNERS, DEFAULT_PHONE_BRANDS } from './data/defaultBanners';
 import { DEFAULT_PHONES } from './data/defaultPhones';
+import {
+  fetchPublicStorefrontSnapshot,
+  hasPersistedFirebaseSessionHint,
+  readCachedStorefrontMeta,
+  writeCachedStorefrontMeta,
+} from './services/publicCatalog';
+import type {
+  Banner,
+  Booking,
+  BookingFormInput,
+  BookingStatus,
+  DeletedAccountRecord,
+  DeletedUserArchive,
+  Phone,
+  PhoneBrand,
+  UserBlockRecord,
+  UserProfile,
+} from './types/store';
+import {
+  activeViewToPath,
+  dedupeBrandNames,
+  filterCustomerUsers,
+  filterPhones,
+  filterVisibleBookingsForAdmin,
+  isUserCurrentlyBlocked,
+  matchesPhoneBrand,
+  pathToActiveView,
+  sortStorefrontPhones,
+} from './utils/bookingLogic';
+import {
+  PRIMARY_STORE_ADMIN_EMAIL,
+  SECONDARY_ADMIN_PERSONAL_EMAIL,
+  canSignInOnThisDevice,
+  clearActiveDeviceLogin,
+  clearDeviceLockAfterAccountDeletion,
+  recordActiveDeviceLogin,
+} from './utils/security';
 
 const AboutView = lazy(() =>
   import('./components/AboutContactViews').then((m) => ({ default: m.AboutView }))
@@ -37,108 +74,51 @@ const PrivacyPolicyView = lazy(() =>
 const TermsConditionsView = lazy(() =>
   import('./components/TermsConditionsView').then((m) => ({ default: m.TermsConditionsView }))
 );
-import {
-  ADMIN_EMAIL,
-  AdminDeviceLimitExceededError,
-  DeviceAlreadyLoggedInError,
-  LEGACY_ADMIN_EMAIL,
-  auth,
-  blockCustomerUser,
-  buildUserProfileFromAuth,
-  claimAdminDeviceSession,
-  claimCustomerDeviceBinding,
-  claimRestoredAccountIfAny,
-  createBookingDoc,
-  deleteBannerDoc,
-  deleteCurrentUserAccount,
-  deletePhoneBrandDoc,
-  deletePhoneDoc,
-  ensureBookingCutoffMs,
-  fetchDeletedAccountStatus,
-  fetchUserBlockStatus,
-  formatFirestoreUiError,
-  isAccountDeletionInProgress,
-  isGoogleSignInAttemptInProgress,
-  isOwnerAdminUser,
-  logoutUser,
-  permanentlyDeleteArchivedAccount,
-  prefetchBookingRateLimit,
-  purgeLegacyBookingsBeforeCutoff,
-  reconcileLegacyAcceptedBookings,
-  reconcileLegacyAdminAccess,
-  restoreDeletedUserAccount,
-  seedDefaultBannersIfEmpty,
-  seedDefaultPhoneBrandsIfEmpty,
-  seedDefaultPhonesIfEmpty,
-  subscribeActiveBanners,
-  subscribeActivePhoneBrands,
-  subscribeAllBanners,
-  subscribeAllBookings,
-  subscribeAllPhoneBrands,
-  subscribeAllPhones,
-  subscribeAllUserBlocks,
-  subscribeAllUsers,
-  subscribeDeletedAccountStatus,
-  subscribeDeletedUserArchives,
-  subscribePublishedPhones,
-  subscribeUserBlockStatus,
-  subscribeUserBookings,
-  syncUserProfile,
-  unblockCustomerUser,
-  updateBookingStatusDoc,
-  upsertBanner,
-  upsertPhone,
-  upsertPhoneBrand,
-  waitForInitialConnectionProbe,
-} from './services/firebase';
-import type {
-  Banner,
-  Booking,
-  BookingFormInput,
-  BookingStatus,
-  DeletedAccountRecord,
-  DeletedUserArchive,
-  Phone,
-  PhoneBrand,
-  UserBlockRecord,
-  UserProfile,
-} from './types/store';
-import {
-  activeViewToPath,
-  filterCustomerUsers,
-  filterPhones,
-  filterVisibleBookingsForAdmin,
-  isUserCurrentlyBlocked,
-  pathToActiveView,
-} from './utils/bookingLogic';
-import {
-  canSignInOnThisDevice,
-  clearActiveDeviceLogin,
-  clearDeviceLockAfterAccountDeletion,
-  recordActiveDeviceLogin,
-} from './utils/security';
+
+type FirebaseServiceModule = typeof import('./services/firebase');
+let firebaseServicePromise: Promise<FirebaseServiceModule> | null = null;
+function loadFirebaseService(): Promise<FirebaseServiceModule> {
+  if (!firebaseServicePromise) {
+    firebaseServicePromise = import('./services/firebase');
+  }
+  return firebaseServicePromise;
+}
+
+const DEFAULT_BRAND_PLACEHOLDER_COUNT = 12;
+const DEFAULT_PHONE_PLACEHOLDER_COUNT = 4;
 
 export default function App() {
+  const initialCachedMeta = useMemo(() => readCachedStorefrontMeta(), []);
   const [activeView, setActiveView] = useState<ActiveView>(() =>
     typeof window !== 'undefined' ? pathToActiveView(window.location.pathname) : 'home'
   );
+  const [fbService, setFbService] = useState<FirebaseServiceModule | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Catalog & Banners state
+  // Catalog & Banners state (hydrated immediately via cache + lightweight REST query)
   const [remotePhones, setRemotePhones] = useState<Phone[]>([]);
   const [hasRemoteCatalog, setHasRemoteCatalog] = useState(false);
+  const [publicCatalogResolved, setPublicCatalogResolved] = useState(false);
   const [adminPhones, setAdminPhones] = useState<Phone[]>([]);
   const [phonesError, setPhonesError] = useState('');
 
-  const [remoteBanners, setRemoteBanners] = useState<Banner[]>([]);
-  const [hasRemoteBanners, setHasRemoteBanners] = useState(false);
+  const [remoteBanners, setRemoteBanners] = useState<Banner[]>(
+    () => initialCachedMeta?.banners || []
+  );
+  const [hasRemoteBanners, setHasRemoteBanners] = useState(
+    () => Boolean(initialCachedMeta?.banners?.length)
+  );
   const [adminBanners, setAdminBanners] = useState<Banner[]>([]);
 
-  const [remoteBrands, setRemoteBrands] = useState<PhoneBrand[]>([]);
-  const [hasRemoteBrands, setHasRemoteBrands] = useState(false);
+  const [remoteBrands, setRemoteBrands] = useState<PhoneBrand[]>(
+    () => initialCachedMeta?.brands || []
+  );
+  const [hasRemoteBrands, setHasRemoteBrands] = useState(
+    () => Boolean(initialCachedMeta?.brands?.length)
+  );
   const [adminBrands, setAdminBrands] = useState<PhoneBrand[]>([]);
 
   // Bookings & Users state
@@ -177,8 +157,89 @@ export default function App() {
   const adminDeviceLimitActiveRef = useRef(false);
   const customerDeviceLimitActiveRef = useRef(false);
 
-  // 1. Auth state listener with full persistence hydration guard
+  const ensureFirebaseReady = useCallback(async (): Promise<FirebaseServiceModule> => {
+    const mod = await loadFirebaseService();
+    setFbService((prev) => prev || mod);
+    return mod;
+  }, []);
+
+  // 0a. Lightweight public storefront REST fetch on boot (no Firebase SDK required for initial render)
   useEffect(() => {
+    let active = true;
+    void fetchPublicStorefrontSnapshot().then((snapshot) => {
+      if (!active) return;
+      if (snapshot) {
+        if (snapshot.hasRemoteBanners) {
+          setRemoteBanners(snapshot.banners);
+          setHasRemoteBanners(true);
+        }
+        if (snapshot.hasRemoteBrands) {
+          setRemoteBrands(snapshot.brands);
+          setHasRemoteBrands(true);
+        }
+        if (snapshot.hasRemoteCatalog) {
+          setRemotePhones(snapshot.phones);
+          setHasRemoteCatalog(true);
+        }
+      }
+      if (!snapshot || !snapshot.hasRemoteCatalog) {
+        // Immediately fall back to live Firebase SDK if direct REST catalog query failed or returned empty
+        void ensureFirebaseReady();
+      }
+      setPublicCatalogResolved(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ensureFirebaseReady]);
+
+  // 0b. Load full Firebase SDK immediately for returning signed-in users or protected views,
+  // or lazily on first user interaction for fresh anonymous visitors.
+  useEffect(() => {
+    if (fbService) return;
+    let active = true;
+    let triggered = false;
+
+    const triggerLoad = () => {
+      if (triggered || !active) return;
+      triggered = true;
+      void ensureFirebaseReady();
+    };
+
+    if (activeView === 'admin' || activeView === 'bookings') {
+      triggerLoad();
+      return () => {
+        active = false;
+      };
+    }
+
+    void hasPersistedFirebaseSessionHint().then((hasHint) => {
+      if (!active) return;
+      if (hasHint) {
+        triggerLoad();
+      }
+    });
+
+    const interactionEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+    ];
+    for (const evt of interactionEvents) {
+      window.addEventListener(evt, triggerLoad, { once: true, passive: true });
+    }
+
+    return () => {
+      active = false;
+      for (const evt of interactionEvents) {
+        window.removeEventListener(evt, triggerLoad);
+      }
+    };
+  }, [fbService, activeView, ensureFirebaseReady]);
+
+  // 1. Auth state listener with full persistence hydration guard (attaches once Firebase loads)
+  useEffect(() => {
+    if (!fbService) return;
     let active = true;
 
     const clearSignedOutState = (options?: {
@@ -219,19 +280,19 @@ export default function App() {
     };
 
     const applyAuthenticatedUser = async (user: User) => {
-      if (isAccountDeletionInProgress()) {
+      if (fbService.isAccountDeletionInProgress()) {
         return;
       }
 
-      const fallbackProfile = buildUserProfileFromAuth(user);
-      const adminStatus = isOwnerAdminUser(user);
+      const fallbackProfile = fbService.buildUserProfileFromAuth(user);
+      const adminStatus = fbService.isOwnerAdminUser(user);
 
       const deviceCheck = canSignInOnThisDevice(null, user.email);
       if (!deviceCheck.allowed) {
         customerDeviceLimitActiveRef.current = true;
         setCustomerDeviceLimitNotice(true);
-        if (deviceCheck.reason === 'device-bound' && !isGoogleSignInAttemptInProgress()) {
-          void signOut(auth).catch(() => {});
+        if (deviceCheck.reason === 'device-bound' && !fbService.isGoogleSignInAttemptInProgress()) {
+          void fbService.signOut(fbService.auth).catch(() => {});
         }
         clearSignedOutState({ preserveCustomerDeviceLimitNotice: true });
         setAuthModalOpen(true);
@@ -240,14 +301,14 @@ export default function App() {
 
       if (adminStatus) {
         try {
-          await claimAdminDeviceSession(user);
+          await fbService.claimAdminDeviceSession(user);
         } catch (err) {
           if (!active) return;
-          if (err instanceof AdminDeviceLimitExceededError) {
+          if (err instanceof fbService.AdminDeviceLimitExceededError) {
             adminDeviceLimitActiveRef.current = true;
             setAdminDeviceLimitNotice(true);
-            if (!isGoogleSignInAttemptInProgress()) {
-              await signOut(auth).catch(() => {});
+            if (!fbService.isGoogleSignInAttemptInProgress()) {
+              await fbService.signOut(fbService.auth).catch(() => {});
             }
             if (!active) return;
             clearSignedOutState({ preserveAdminDeviceLimitNotice: true });
@@ -255,8 +316,8 @@ export default function App() {
             setAuthModalOpen(true);
             return;
           }
-          if (!isGoogleSignInAttemptInProgress()) {
-            await signOut(auth).catch(() => {});
+          if (!fbService.isGoogleSignInAttemptInProgress()) {
+            await fbService.signOut(fbService.auth).catch(() => {});
           }
           if (!active) return;
           clearSignedOutState();
@@ -269,8 +330,8 @@ export default function App() {
 
       if (!adminStatus) {
         const [deletedRecord, blockRecord] = await Promise.all([
-          fetchDeletedAccountStatus(user.email),
-          fetchUserBlockStatus(user.uid),
+          fbService.fetchDeletedAccountStatus(user.email),
+          fbService.fetchUserBlockStatus(user.uid),
         ]);
         if (!active) return;
         if (deletedRecord) {
@@ -278,11 +339,11 @@ export default function App() {
           clearDeviceLockAfterAccountDeletion();
           setDeletedAuthNotice(deletedRecord);
           setAccountDeletedNotice(false);
-          if (!isGoogleSignInAttemptInProgress()) {
-            await deleteUser(user).catch(async () => {
-              await signOut(auth).catch(() => {});
+          if (!fbService.isGoogleSignInAttemptInProgress()) {
+            await fbService.deleteUser(user).catch(async () => {
+              await fbService.signOut(fbService.auth).catch(() => {});
             });
-            await signOut(auth).catch(() => {});
+            await fbService.signOut(fbService.auth).catch(() => {});
           }
           if (!active) return;
           clearSignedOutState({ preserveDeletedNotice: true });
@@ -299,7 +360,7 @@ export default function App() {
         if (blockRecord && isUserCurrentlyBlocked(blockRecord)) {
           blockedNoticeActiveRef.current = true;
           setBlockedAuthNotice(blockRecord);
-          await signOut(auth).catch(() => {});
+          await fbService.signOut(fbService.auth).catch(() => {});
           if (!active) return;
           clearSignedOutState({ preserveBlockedNotice: true });
           setBookingPhone(null);
@@ -315,14 +376,14 @@ export default function App() {
 
         // Enforce Firebase backend 1-device-to-1-Gmail binding for normal customers
         try {
-          await claimCustomerDeviceBinding(user);
+          await fbService.claimCustomerDeviceBinding(user);
         } catch (err) {
           if (!active) return;
-          if (err instanceof DeviceAlreadyLoggedInError) {
+          if (err instanceof fbService.DeviceAlreadyLoggedInError) {
             customerDeviceLimitActiveRef.current = true;
             setCustomerDeviceLimitNotice(true);
-            if (!isGoogleSignInAttemptInProgress()) {
-              await signOut(auth).catch(() => {});
+            if (!fbService.isGoogleSignInAttemptInProgress()) {
+              await fbService.signOut(fbService.auth).catch(() => {});
             }
             if (!active) return;
             clearSignedOutState({ preserveCustomerDeviceLimitNotice: true });
@@ -371,15 +432,15 @@ export default function App() {
       setAuthReady(true);
 
       // Warm booking rate-limit cache in the background so submitting a booking takes 1 RTT
-      void prefetchBookingRateLimit(user.uid).catch(() => {});
+      void fbService.prefetchBookingRateLimit(user.uid).catch(() => {});
 
       if (!adminStatus) {
-        await claimRestoredAccountIfAny(user).catch(() => false);
+        await fbService.claimRestoredAccountIfAny(user).catch(() => false);
       }
 
       try {
-        const profile = await syncUserProfile(user, undefined, { skipPreChecks: true });
-        if (active && auth.currentUser?.uid === user.uid) {
+        const profile = await fbService.syncUserProfile(user, undefined, { skipPreChecks: true });
+        if (active && fbService.auth.currentUser?.uid === user.uid) {
           setUserProfile(profile);
         }
       } catch (err) {
@@ -391,25 +452,25 @@ export default function App() {
       if (adminStatus) {
         try {
           await Promise.all([
-            seedDefaultPhonesIfEmpty(),
-            seedDefaultBannersIfEmpty(),
-            seedDefaultPhoneBrandsIfEmpty(),
+            fbService.seedDefaultPhonesIfEmpty(),
+            fbService.seedDefaultBannersIfEmpty(),
+            fbService.seedDefaultPhoneBrandsIfEmpty(),
           ]);
         } catch (err) {
           if (active) {
-            setAdminError(formatFirestoreUiError(err));
+            setAdminError(fbService.formatFirestoreUiError(err));
           }
         }
       }
     };
 
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const unsub = fbService.onAuthStateChanged(fbService.auth, async (user) => {
       if (!active) return;
       if (!user) {
-        await auth.authStateReady();
+        await fbService.auth.authStateReady();
         if (!active) return;
-        if (auth.currentUser) {
-          await applyAuthenticatedUser(auth.currentUser);
+        if (fbService.auth.currentUser) {
+          await applyAuthenticatedUser(fbService.auth.currentUser);
           return;
         }
         clearSignedOutState({
@@ -427,10 +488,11 @@ export default function App() {
       active = false;
       unsub();
     };
-  }, []);
+  }, [fbService]);
 
-  // 2. Public published phones & active banners subscriptions
+  // 2. Real-time public published phones, banners & brands subscriptions (attaches once Firebase loads)
   useEffect(() => {
+    if (!fbService) return;
     let active = true;
     let unsubPhones: (() => void) | undefined;
     let unsubBanners: (() => void) | undefined;
@@ -440,35 +502,59 @@ export default function App() {
       setTimeout(resolve, 3000);
     });
 
-    void Promise.race([waitForInitialConnectionProbe(), timeoutPromise]).then(() => {
+    void Promise.race([fbService.waitForInitialConnectionProbe(), timeoutPromise]).then(() => {
       if (!active) return;
 
-      unsubPhones = subscribePublishedPhones(
+      unsubPhones = fbService.subscribePublishedPhones(
         (phones, hasDocs) => {
           setRemotePhones(phones);
           setHasRemoteCatalog(hasDocs);
+          setPublicCatalogResolved(true);
           setPhonesError('');
+          if (hasDocs) {
+            const existing = readCachedStorefrontMeta();
+            writeCachedStorefrontMeta({
+              ...existing,
+              phoneCount: phones.length,
+            });
+          }
         },
         (err) => {
-          setPhonesError(formatFirestoreUiError(err));
+          setPublicCatalogResolved(true);
+          setPhonesError(fbService.formatFirestoreUiError(err));
         }
       );
-      unsubBanners = subscribeActiveBanners(
+      unsubBanners = fbService.subscribeActiveBanners(
         (banners, hasDocs) => {
           setRemoteBanners(banners);
           setHasRemoteBanners(hasDocs);
+          if (hasDocs) {
+            const existing = readCachedStorefrontMeta();
+            writeCachedStorefrontMeta({
+              ...existing,
+              banners,
+            });
+          }
         },
         () => {
           // Keep DEFAULT_BANNERS fallback quietly if banners collection cannot be read
         }
       );
-      unsubBrands = subscribeActivePhoneBrands(
+      unsubBrands = fbService.subscribeActivePhoneBrands(
         (brandsList, hasDocs) => {
           setRemoteBrands(brandsList);
           setHasRemoteBrands(hasDocs);
+          setPublicCatalogResolved(true);
+          if (hasDocs) {
+            const existing = readCachedStorefrontMeta();
+            writeCachedStorefrontMeta({
+              ...existing,
+              brands: brandsList,
+            });
+          }
         },
         () => {
-          // Keep DEFAULT_PHONE_BRANDS fallback quietly if phone_brands cannot be read
+          setPublicCatalogResolved(true);
         }
       );
     });
@@ -479,11 +565,11 @@ export default function App() {
       unsubBanners?.();
       unsubBrands?.();
     };
-  }, []);
+  }, [fbService]);
 
   // 3. Authenticated user bookings subscription
   useEffect(() => {
-    if (!authReady || !firebaseUser) {
+    if (!fbService || !authReady || !firebaseUser) {
       setUserBookings([]);
       return;
     }
@@ -493,9 +579,9 @@ export default function App() {
     setBookingsLoading(true);
     setBookingsError('');
 
-    void ensureBookingCutoffMs().then((cutoffMs) => {
+    void fbService.ensureBookingCutoffMs().then((cutoffMs) => {
       if (!active) return;
-      unsub = subscribeUserBookings(
+      unsub = fbService.subscribeUserBookings(
         firebaseUser.uid,
         (list) => {
           setUserBookings(list);
@@ -503,7 +589,7 @@ export default function App() {
           setBookingsLoading(false);
         },
         (err) => {
-          setBookingsError(formatFirestoreUiError(err));
+          setBookingsError(fbService.formatFirestoreUiError(err));
           setBookingsLoading(false);
         },
         cutoffMs
@@ -514,18 +600,18 @@ export default function App() {
       active = false;
       unsub?.();
     };
-  }, [authReady, firebaseUser]);
+  }, [fbService, authReady, firebaseUser]);
 
   // 3b. Real-time block enforcement for active customer sessions
   useEffect(() => {
-    if (!authReady || !firebaseUser || isAdmin) {
+    if (!fbService || !authReady || !firebaseUser || isAdmin) {
       return;
     }
     let active = true;
-    const unsub = subscribeUserBlockStatus(
+    const unsub = fbService.subscribeUserBlockStatus(
       firebaseUser.uid,
       (blockRecord) => {
-        if (!active || isAccountDeletionInProgress()) return;
+        if (!active || fbService.isAccountDeletionInProgress()) return;
         if (blockRecord && isUserCurrentlyBlocked(blockRecord)) {
           blockedNoticeActiveRef.current = true;
           clearActiveDeviceLogin();
@@ -543,7 +629,7 @@ export default function App() {
           );
           setAuthIntent('customer');
           setAuthModalOpen(true);
-          void signOut(auth).catch(() => {});
+          void fbService.signOut(fbService.auth).catch(() => {});
         }
       },
       () => {
@@ -555,18 +641,18 @@ export default function App() {
       active = false;
       unsub();
     };
-  }, [authReady, firebaseUser, isAdmin]);
+  }, [fbService, authReady, firebaseUser, isAdmin]);
 
   // 3c. Real-time deleted-account enforcement for active customer sessions
   useEffect(() => {
-    if (!authReady || !firebaseUser || isAdmin || !firebaseUser.email) {
+    if (!fbService || !authReady || !firebaseUser || isAdmin || !firebaseUser.email) {
       return;
     }
     let active = true;
-    const unsub = subscribeDeletedAccountStatus(
+    const unsub = fbService.subscribeDeletedAccountStatus(
       firebaseUser.email,
       (deletedRecord) => {
-        if (!active || isAccountDeletionInProgress()) return;
+        if (!active || fbService.isAccountDeletionInProgress()) return;
         if (deletedRecord) {
           deletedNoticeActiveRef.current = true;
           clearDeviceLockAfterAccountDeletion();
@@ -585,7 +671,7 @@ export default function App() {
           );
           setAuthIntent('customer');
           setAuthModalOpen(true);
-          void signOut(auth).catch(() => {});
+          void fbService.signOut(fbService.auth).catch(() => {});
         }
       },
       () => {
@@ -597,11 +683,11 @@ export default function App() {
       active = false;
       unsub();
     };
-  }, [authReady, firebaseUser, isAdmin]);
+  }, [fbService, authReady, firebaseUser, isAdmin]);
 
   // 4. Owner-only real-time subscriptions
   useEffect(() => {
-    if (!authReady || !firebaseUser || !isAdmin) {
+    if (!fbService || !authReady || !firebaseUser || !isAdmin) {
       setAdminBookings([]);
       setAdminUsers([]);
       setAdminUserBlocks([]);
@@ -617,32 +703,32 @@ export default function App() {
     let unsubBookings: (() => void) | undefined;
     setAdminError('');
     const handleAdminSubError = (err: Error) => {
-      setAdminError(formatFirestoreUiError(err));
+      setAdminError(fbService.formatFirestoreUiError(err));
     };
-    void reconcileLegacyAdminAccess().then((uids) => {
+    void fbService.reconcileLegacyAdminAccess().then((uids) => {
       if (active) {
         setLegacyAdminUids(uids);
       }
     });
-    const unsubPhones = subscribeAllPhones(setAdminPhones, handleAdminSubError);
-    const unsubBanners = subscribeAllBanners(setAdminBanners, handleAdminSubError);
-    const unsubBrands = subscribeAllPhoneBrands(setAdminBrands, handleAdminSubError);
-    const unsubUsers = subscribeAllUsers(setAdminUsers, handleAdminSubError);
-    const unsubUserBlocks = subscribeAllUserBlocks(
+    const unsubPhones = fbService.subscribeAllPhones(setAdminPhones, handleAdminSubError);
+    const unsubBanners = fbService.subscribeAllBanners(setAdminBanners, handleAdminSubError);
+    const unsubBrands = fbService.subscribeAllPhoneBrands(setAdminBrands, handleAdminSubError);
+    const unsubUsers = fbService.subscribeAllUsers(setAdminUsers, handleAdminSubError);
+    const unsubUserBlocks = fbService.subscribeAllUserBlocks(
       setAdminUserBlocks,
       handleAdminSubError
     );
-    const unsubDeletedUsers = subscribeDeletedUserArchives(
+    const unsubDeletedUsers = fbService.subscribeDeletedUserArchives(
       setAdminDeletedUsers,
       handleAdminSubError
     );
 
-    void ensureBookingCutoffMs().then(async (cutoffMs) => {
+    void fbService.ensureBookingCutoffMs().then(async (cutoffMs) => {
       if (!active) return;
-      await purgeLegacyBookingsBeforeCutoff(cutoffMs);
+      await fbService.purgeLegacyBookingsBeforeCutoff(cutoffMs);
       if (!active) return;
-      void reconcileLegacyAcceptedBookings(cutoffMs);
-      unsubBookings = subscribeAllBookings(
+      void fbService.reconcileLegacyAcceptedBookings(cutoffMs);
+      unsubBookings = fbService.subscribeAllBookings(
         setAdminBookings,
         handleAdminSubError,
         cutoffMs
@@ -659,7 +745,7 @@ export default function App() {
       unsubUserBlocks();
       unsubDeletedUsers();
     };
-  }, [authReady, firebaseUser, isAdmin]);
+  }, [fbService, authReady, firebaseUser, isAdmin]);
 
   const visibleAdminBookings = useMemo(
     () => filterVisibleBookingsForAdmin(adminBookings, legacyAdminUids),
@@ -667,15 +753,15 @@ export default function App() {
   );
 
   const visibleAdminUsers = useMemo(
-    () => filterCustomerUsers(adminUsers, ADMIN_EMAIL, LEGACY_ADMIN_EMAIL),
+    () => filterCustomerUsers(adminUsers, PRIMARY_STORE_ADMIN_EMAIL, SECONDARY_ADMIN_PERSONAL_EMAIL),
     [adminUsers]
   );
 
   // If Firestore has published phones (or admin deleted/unpublished all), prefer remote;
   // show deterministic DEFAULT_PHONES only when Firestore has 0 documents at all.
   const storefrontPhones = useMemo(() => {
-    if (hasRemoteCatalog) return remotePhones;
-    return DEFAULT_PHONES;
+    const source = hasRemoteCatalog ? remotePhones : DEFAULT_PHONES;
+    return sortStorefrontPhones(source);
   }, [hasRemoteCatalog, remotePhones]);
 
   const storefrontBanners = useMemo(() => {
@@ -688,9 +774,15 @@ export default function App() {
     return DEFAULT_PHONE_BRANDS;
   }, [hasRemoteBrands, remoteBrands]);
 
+  const showBrandSkeletons = !hasRemoteBrands && !publicCatalogResolved;
+  const showPhoneSkeletons = !hasRemoteCatalog && !publicCatalogResolved;
+  const phonePlaceholderCount =
+    initialCachedMeta?.phoneCount && initialCachedMeta.phoneCount > 0
+      ? Math.min(initialCachedMeta.phoneCount, 8)
+      : DEFAULT_PHONE_PLACEHOLDER_COUNT;
+
   const brands = useMemo(() => {
-    const set = new Set<string>(storefrontPhones.map((p) => p.brand));
-    return ['All', ...Array.from(set)];
+    return ['All', ...dedupeBrandNames(storefrontPhones.map((p) => p.brand))];
   }, [storefrontPhones]);
 
   const filteredPhones = useMemo(
@@ -711,9 +803,7 @@ export default function App() {
 
   const homeFilteredPhones = useMemo(() => {
     if (brandFilter === 'All') return publishedHomePhones;
-    return publishedHomePhones.filter(
-      (p) => p.brand.toLowerCase() === brandFilter.toLowerCase()
-    );
+    return publishedHomePhones.filter((p) => matchesPhoneBrand(p.brand, brandFilter));
   }, [publishedHomePhones, brandFilter]);
 
   const phonesSectionRef = useRef<HTMLElement | null>(null);
@@ -756,6 +846,13 @@ export default function App() {
     }
   }, [activeView, authReady]);
 
+  const handleNavigate = useCallback((view: ActiveView) => {
+    if (view === 'home') {
+      setBrandFilter('All');
+    }
+    setActiveView(view);
+  }, []);
+
   const handleBannerAction = (banner: Banner) => {
     const titleLower = banner.title.trim().toLowerCase();
     const ctaLower = (banner.ctaLabel || '').toLowerCase();
@@ -777,7 +874,10 @@ export default function App() {
     }
 
     if (banner.targetBrand) {
-      setBrandFilter(banner.targetBrand);
+      const hasBrandPhones = publishedHomePhones.some((p) =>
+        matchesPhoneBrand(p.brand, banner.targetBrand)
+      );
+      setBrandFilter(hasBrandPhones ? banner.targetBrand : 'All');
       phonesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
       setBrandFilter('All');
@@ -787,6 +887,7 @@ export default function App() {
 
   const handleBookClick = (phone: Phone) => {
     if (phone.status !== 'Available') return;
+    void ensureFirebaseReady();
     if (!firebaseUser) {
       setPendingBookPhone(phone);
       setAuthIntent('customer');
@@ -806,30 +907,32 @@ export default function App() {
     setAccountDeletedNotice(false);
     setAdminDeviceLimitNotice(false);
     setCustomerDeviceLimitNotice(false);
-    const currentUser = auth.currentUser;
-    if (currentUser) {
-      const adminStatus = isOwnerAdminUser(currentUser);
-      setFirebaseUser(currentUser);
-      setUserProfile((prev) =>
-        prev && prev.uid === currentUser.uid
-          ? prev
-          : buildUserProfileFromAuth(currentUser)
-      );
-      setIsAdmin(adminStatus);
-      if (!adminStatus) {
-        setAdminBookings([]);
-        setAdminUsers([]);
-        setAdminUserBlocks([]);
-        setAdminDeletedUsers([]);
-        setLegacyAdminUids([]);
-        setAdminPhones([]);
-        setAdminBanners([]);
-        setAdminBrands([]);
-        setAdminError('');
-        setActiveView((prev) => (prev === 'admin' ? 'home' : prev));
+    void ensureFirebaseReady().then((fb) => {
+      const currentUser = fb.auth.currentUser;
+      if (currentUser) {
+        const adminStatus = fb.isOwnerAdminUser(currentUser);
+        setFirebaseUser(currentUser);
+        setUserProfile((prev) =>
+          prev && prev.uid === currentUser.uid
+            ? prev
+            : fb.buildUserProfileFromAuth(currentUser)
+        );
+        setIsAdmin(adminStatus);
+        if (!adminStatus) {
+          setAdminBookings([]);
+          setAdminUsers([]);
+          setAdminUserBlocks([]);
+          setAdminDeletedUsers([]);
+          setLegacyAdminUids([]);
+          setAdminPhones([]);
+          setAdminBanners([]);
+          setAdminBrands([]);
+          setAdminError('');
+          setActiveView((prev) => (prev === 'admin' ? 'home' : prev));
+        }
+        setAuthReady(true);
       }
-      setAuthReady(true);
-    }
+    });
 
     if (authIntent === 'owner' && loggedInAsOwner) {
       setActiveView('admin');
@@ -847,10 +950,12 @@ export default function App() {
     form: BookingFormInput,
     options?: { bookingId?: string }
   ): Promise<Booking> => {
-    if (!firebaseUser) {
+    const fb = await ensureFirebaseReady();
+    const activeUser = firebaseUser || fb.auth.currentUser;
+    if (!activeUser) {
       throw new Error('You must be signed in to confirm a booking.');
     }
-    const created = await createBookingDoc(firebaseUser.uid, phone, form, options);
+    const created = await fb.createBookingDoc(activeUser.uid, phone, form, options);
 
     setUserBookings((prev) => [
       created,
@@ -872,17 +977,18 @@ export default function App() {
         userProfile?.phoneNumber !== trimmedPhone);
 
     if (needsProfileUpdate) {
-      const targetUser = firebaseUser;
-      void syncUserProfile(
-        targetUser,
-        {
-          fullName: trimmedName,
-          phoneNumber: trimmedPhone,
-        },
-        { skipPreChecks: true }
-      )
+      const targetUser = activeUser;
+      void fb
+        .syncUserProfile(
+          targetUser,
+          {
+            fullName: trimmedName,
+            phoneNumber: trimmedPhone,
+          },
+          { skipPreChecks: true }
+        )
         .then((updatedProfile) => {
-          if (auth.currentUser?.uid === targetUser.uid) {
+          if (fb.auth.currentUser?.uid === targetUser.uid) {
             setUserProfile(updatedProfile);
           }
         })
@@ -897,7 +1003,8 @@ export default function App() {
   };
 
   const handleCancelBooking = async (bookingId: string) => {
-    await updateBookingStatusDoc(bookingId, 'Cancelled');
+    const fb = await ensureFirebaseReady();
+    await fb.updateBookingStatusDoc(bookingId, 'Cancelled');
   };
 
   const handleOpenSearch = () => {
@@ -917,14 +1024,16 @@ export default function App() {
     setAccountDeletedNotice(false);
     setAdminDeviceLimitNotice(false);
     setCustomerDeviceLimitNotice(false);
-    await logoutUser();
+    const fb = await ensureFirebaseReady();
+    await fb.logoutUser();
     if (activeView === 'admin' || activeView === 'bookings') {
       setActiveView('home');
     }
   };
 
   const handleConfirmDeleteAccount = async () => {
-    await deleteCurrentUserAccount();
+    const fb = await ensureFirebaseReady();
+    await fb.deleteCurrentUserAccount();
     blockedNoticeActiveRef.current = false;
     deletedNoticeActiveRef.current = false;
     setBlockedAuthNotice(null);
@@ -958,11 +1067,12 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Header
         activeView={activeView}
-        onNavigate={setActiveView}
+        onNavigate={handleNavigate}
         userProfile={userProfile}
         isAdmin={isAdmin}
         bookingsCount={userBookings.filter((b) => b.status === 'Pending' || b.status === 'Confirm Booking').length}
         onOpenAuth={() => {
+          void ensureFirebaseReady();
           setPendingBookPhone(null);
           blockedNoticeActiveRef.current = false;
           deletedNoticeActiveRef.current = false;
@@ -978,7 +1088,10 @@ export default function App() {
         }}
         onOpenSearch={handleOpenSearch}
         onLogout={handleLogout}
-        onOpenDeleteAccount={() => setDeleteAccountModalOpen(true)}
+        onOpenDeleteAccount={() => {
+          void ensureFirebaseReady();
+          setDeleteAccountModalOpen(true);
+        }}
       />
 
       <main className="flex-1">
@@ -1017,62 +1130,74 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10 gap-2.5">
-                {storefrontBrands.map((tile) => {
-                  const isSelected =
-                    brandFilter.toLowerCase() === tile.name.toLowerCase();
-                  return (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => {
-                        setBrandFilter((prev) =>
-                          prev.toLowerCase() === tile.name.toLowerCase()
-                            ? 'All'
-                            : tile.name
-                        );
-                        setTimeout(() => {
-                          phonesSectionRef.current?.scrollIntoView({
-                            behavior: 'smooth',
-                            block: 'nearest',
-                          });
-                        }, 40);
-                      }}
-                      className={`group rounded-xl border px-2 py-3 flex flex-col items-center justify-center gap-1 text-center transition-all hover:-translate-y-0.5 ${
-                        isSelected
-                          ? 'bg-blue-50/70 border-blue-600 ring-2 ring-blue-600/20 shadow-sm'
-                          : 'bg-white border-blue-100/90 hover:border-blue-400 shadow-2xs hover:shadow-sm'
-                      }`}
-                    >
-                      <span
-                        className="h-7 flex items-center justify-center font-display font-extrabold text-sm tracking-tight leading-none select-none"
-                        style={{ color: tile.accentColor }}
+                {showBrandSkeletons
+                  ? Array.from({ length: DEFAULT_BRAND_PLACEHOLDER_COUNT }).map((_, i) => (
+                      <div
+                        key={`brand-sk-${i}`}
+                        aria-hidden="true"
+                        className="h-[66px] rounded-xl border border-blue-100/80 bg-white px-2 py-2.5 flex flex-col items-center justify-center gap-1.5 shadow-2xs"
                       >
-                        {tile.name.toLowerCase() === 'apple' ? (
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="currentColor"
-                            aria-hidden="true"
-                            className="w-5 h-5"
+                        <span className="h-5 w-14 rounded bg-slate-100" />
+                        <span className="h-3 w-10 rounded bg-slate-100" />
+                      </div>
+                    ))
+                  : storefrontBrands.map((tile) => {
+                      const isSelected =
+                        brandFilter !== 'All' &&
+                        matchesPhoneBrand(tile.name, brandFilter);
+                      return (
+                        <button
+                          key={tile.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setBrandFilter((prev) =>
+                              prev !== 'All' && matchesPhoneBrand(tile.name, prev)
+                                ? 'All'
+                                : tile.name
+                            );
+                            setTimeout(() => {
+                              phonesSectionRef.current?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'nearest',
+                              });
+                            }, 40);
+                          }}
+                          className={`group h-[66px] rounded-xl border px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center transition-all hover:-translate-y-0.5 ${
+                            isSelected
+                              ? 'bg-blue-50/70 border-blue-600 ring-2 ring-blue-600/20 shadow-sm'
+                              : 'bg-white border-blue-100/90 hover:border-blue-400 shadow-2xs hover:shadow-sm'
+                          }`}
+                        >
+                          <span
+                            className="h-7 flex items-center justify-center font-display font-extrabold text-sm tracking-tight leading-none select-none"
+                            style={{ color: tile.accentColor }}
                           >
-                            <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
-                          </svg>
-                        ) : (
-                          tile.mark
-                        )}
-                      </span>
-                      <span
-                        className={`text-[11px] font-semibold truncate max-w-full ${
-                          isSelected
-                            ? 'text-[#0B46C8]'
-                            : 'text-slate-800 group-hover:text-[#0B46C8]'
-                        }`}
-                      >
-                        {tile.name}
-                      </span>
-                    </button>
-                  );
-                })}
+                            {tile.name.toLowerCase() === 'apple' ? (
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                aria-hidden="true"
+                                className="w-5 h-5"
+                              >
+                                <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+                              </svg>
+                            ) : (
+                              tile.mark
+                            )}
+                          </span>
+                          <span
+                            className={`h-4 leading-4 text-[11px] font-semibold truncate max-w-full ${
+                              isSelected
+                                ? 'text-[#0B46C8]'
+                                : 'text-slate-800 group-hover:text-[#0B46C8]'
+                            }`}
+                          >
+                            {tile.name}
+                          </span>
+                        </button>
+                      );
+                    })}
               </div>
             </section>
 
@@ -1118,7 +1243,31 @@ export default function App() {
                 </div>
               )}
 
-              {homeFilteredPhones.length === 0 ? (
+              {showPhoneSkeletons ? (
+                <div
+                  aria-hidden="true"
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5"
+                >
+                  {Array.from({ length: phonePlaceholderCount }).map((_, i) => (
+                    <div
+                      key={`phone-sk-${i}`}
+                      className="bg-white rounded-2xl border border-blue-100/90 shadow-xs p-4 flex flex-col items-center text-center"
+                    >
+                      <div className="w-full aspect-[4/3] rounded-xl bg-[#E8EFF9] mb-3" />
+                      <div className="w-full flex-1 flex flex-col justify-between gap-3">
+                        <div className="space-y-1 flex flex-col items-center">
+                          <div className="h-6 w-3/4 rounded bg-slate-100" />
+                          <div className="h-7 w-1/2 rounded bg-blue-50" />
+                        </div>
+                        <div className="w-full space-y-2 pt-0.5">
+                          <div className="w-full min-h-[44px] rounded-full bg-slate-100" />
+                          <div className="w-full min-h-[44px] rounded-full bg-blue-100" />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : homeFilteredPhones.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-blue-100 p-10 text-center space-y-3">
                   <p className="font-display font-bold text-base text-slate-900">
                     No {brandFilter} phones available right now
@@ -1140,7 +1289,7 @@ export default function App() {
                     <PhoneCard
                       key={phone.id}
                       phone={phone}
-                      priority={idx < 2}
+                      priority={idx < 4}
                       onBook={handleBookClick}
                       onViewSpecs={setSpecsPhone}
                     />
@@ -1181,20 +1330,26 @@ export default function App() {
             {/* Filter Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-3">
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by brand">
-                {brands.map((brand) => (
-                  <button
-                    key={brand}
-                    type="button"
-                    onClick={() => setBrandFilter(brand)}
-                    className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      brandFilter === brand
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {brand}
-                  </button>
-                ))}
+                {brands.map((brand) => {
+                  const isActiveBrand =
+                    brand === 'All'
+                      ? brandFilter === 'All'
+                      : brandFilter !== 'All' && matchesPhoneBrand(brand, brandFilter);
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      onClick={() => setBrandFilter(brand)}
+                      className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        isActiveBrand
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl" role="group" aria-label="Filter by stock availability">
@@ -1241,7 +1396,7 @@ export default function App() {
                   <PhoneCard
                     key={phone.id}
                     phone={phone}
-                    priority={idx < 2}
+                    priority={idx < 4}
                     onBook={handleBookClick}
                     onViewSpecs={setSpecsPhone}
                   />
@@ -1292,7 +1447,7 @@ export default function App() {
           {activeView === 'terms' && <TermsConditionsView />}
 
           {/* OWNER / ADMIN PANEL (Strictly Owner-Only) */}
-          {activeView === 'admin' && isAdmin && (
+          {activeView === 'admin' && isAdmin && fbService && (
             <AdminDashboard
               phones={adminPhones}
               phoneBrands={adminBrands}
@@ -1302,28 +1457,28 @@ export default function App() {
               userBlocks={adminUserBlocks}
               deletedUserArchives={adminDeletedUsers}
               errorMessage={adminError}
-              onSavePhone={upsertPhone}
-              onDeletePhone={deletePhoneDoc}
-              onSavePhoneBrand={upsertPhoneBrand}
-              onDeletePhoneBrand={deletePhoneBrandDoc}
-              onSeedPhoneBrands={seedDefaultPhoneBrandsIfEmpty}
-              onSaveBanner={upsertBanner}
-              onDeleteBanner={deleteBannerDoc}
-              onSeedBanners={seedDefaultBannersIfEmpty}
+              onSavePhone={fbService.upsertPhone}
+              onDeletePhone={fbService.deletePhoneDoc}
+              onSavePhoneBrand={fbService.upsertPhoneBrand}
+              onDeletePhoneBrand={fbService.deletePhoneBrandDoc}
+              onSeedPhoneBrands={fbService.seedDefaultPhoneBrandsIfEmpty}
+              onSaveBanner={fbService.upsertBanner}
+              onDeleteBanner={fbService.deleteBannerDoc}
+              onSeedBanners={fbService.seedDefaultBannersIfEmpty}
               onUpdateBookingStatus={(id: string, status: BookingStatus) =>
-                updateBookingStatusDoc(id, status)
+                fbService.updateBookingStatusDoc(id, status)
               }
-              onBlockUser={blockCustomerUser}
-              onUnblockUser={unblockCustomerUser}
+              onBlockUser={fbService.blockCustomerUser}
+              onUnblockUser={fbService.unblockCustomerUser}
               onRestoreDeletedUser={(archive) =>
-                restoreDeletedUserAccount(
+                fbService.restoreDeletedUserAccount(
                   archive,
                   adminPhones.length > 0 ? adminPhones : DEFAULT_PHONES
                 )
               }
-              onPermanentDeleteArchivedUser={permanentlyDeleteArchivedAccount}
-              onSeedCatalog={seedDefaultPhonesIfEmpty}
-              onExitAdmin={() => setActiveView('home')}
+              onPermanentDeleteArchivedUser={fbService.permanentlyDeleteArchivedAccount}
+              onSeedCatalog={fbService.seedDefaultPhonesIfEmpty}
+              onExitAdmin={() => handleNavigate('home')}
               onLogout={handleLogout}
             />
           )}
@@ -1387,7 +1542,7 @@ export default function App() {
             onClose={() => setBookingPhone(null)}
             onBackToHome={() => {
               setBookingPhone(null);
-              setActiveView('home');
+              handleNavigate('home');
             }}
             onSubmitBooking={handleCreateBooking}
             onViewMyBookings={() => setActiveView('bookings')}

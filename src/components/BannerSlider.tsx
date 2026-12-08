@@ -73,7 +73,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
                 key={activeBanner.id}
                 src={safeBannerImageUrl}
                 srcSet={bannerSrcSet}
-                sizes="(max-width: 640px) 100vw, 1280px"
+                sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1280px) calc(100vw - 48px), 1216px"
                 width={1280}
                 height={480}
                 loading="eager"
@@ -91,7 +91,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({
           </div>
         </button>
       ) : (
-        <div className="relative grid grid-cols-12 items-stretch h-[140px] sm:h-[205px] md:h-[245px] lg:h-[275px]">
+        <div className="relative grid grid-cols-12 items-stretch aspect-[8/3] max-h-[460px] min-h-[140px]">
           <div className="col-span-7 sm:col-span-6 p-4 sm:p-7 lg:p-9 flex flex-col justify-center relative z-10 bg-gradient-to-r from-[#040B24] via-[#06133B]/95 to-transparent">
             {activeBanner.brandTag && (
               <div className="inline-flex items-center gap-1.5 text-blue-200 font-display text-xs sm:text-sm font-semibold tracking-wide mb-1">

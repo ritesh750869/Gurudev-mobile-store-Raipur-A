@@ -159,9 +159,9 @@ const OPTIMIZED_LOCAL_ASSET_MAP: Record<string, string> = {
 
 const RESPONSIVE_BANNER_SRCSET_MAP: Record<string, string> = {
   '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp':
-    '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3-640.webp 640w, /assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp 1280w',
+    '/assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3-640.webp 640w, /assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3-800.webp 800w, /assets/aistudio/file_0000000092a88211a97f573b77daac68_3ffdf2e3.webp 1280w',
   '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp':
-    '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed-640.webp 640w, /assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp 1280w',
+    '/assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed-640.webp 640w, /assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed-800.webp 800w, /assets/aistudio/file_00000000e4b8820885d29fec9f8a9bbf_0e9829ed.webp 1280w',
 };
 
 export function resolveOptimizedDisplayImageUrl(rawUrl: string): string {

@@ -8,6 +8,7 @@ import {
   computeAdminMetrics,
   computeTemporaryBlockExpiryMs,
   countPhonesByBrand,
+  dedupeBrandNames,
   filterBookingsByCutoff,
   filterCustomerUsers,
   filterDeletedUserArchives,
@@ -25,6 +26,7 @@ import {
   isOwnerEmail,
   isUserCurrentlyBlocked,
   matchesBookingSearch,
+  matchesPhoneBrand,
   normalizeBookingStatus,
   activeViewToPath,
   parseCameraSpecs,
@@ -37,6 +39,7 @@ import {
   resolveRestoredBookingImageUrl,
   sanitizeArchivedBookingSnapshot,
   slugifyPhoneId,
+  sortStorefrontPhones,
   validateBannerInput,
   validateBookingInput,
   validatePhoneInput,
@@ -2217,3 +2220,131 @@ test('resolveOptimizedDisplayImageUrl upgrades bundled local PNG/JPG URLs to Web
     undefined
   );
 });
+
+test('sortStorefrontPhones keeps Samsung, Vivo, OPPO, Redmi, iPhone, Realme, and iQOO together without pushing iQOO to the bottom', () => {
+  const baseSpecs = {
+    display: '6.7" AMOLED',
+    processor: 'Snapdragon',
+    ramStorage: '8GB · 256GB',
+    camera: '50MP',
+    battery: '5000mAh',
+    os: 'Android 15',
+    color: 'Black',
+  };
+  const multiBrandPhones: Phone[] = [
+    {
+      id: 'samsung-s26',
+      name: 'Samsung Galaxy S26 Ultra',
+      brand: 'Samsung',
+      price: 130999,
+      imageUrl: 'https://cdn.example.com/s26.webp',
+      status: 'Available',
+      published: true,
+      featured: true,
+      specs: baseSpecs,
+      createdAtMs: 5000,
+    },
+    {
+      id: 'vivo-x200',
+      name: 'Vivo X200 Pro',
+      brand: 'vivo',
+      price: 89999,
+      imageUrl: 'https://cdn.example.com/vivo.webp',
+      status: 'Available',
+      published: true,
+      featured: true,
+      specs: baseSpecs,
+      createdAtMs: 4000,
+    },
+    {
+      id: 'iqoo-neo-10r',
+      name: 'iQOO NEO 10R',
+      brand: 'iQOO',
+      price: 31000,
+      imageUrl: 'https://cdn.example.com/iqoo.jpg',
+      status: 'Available',
+      published: true,
+      featured: false,
+      specs: baseSpecs,
+      createdAtMs: 1000,
+    },
+    {
+      id: 'redmi-note-17',
+      name: 'REDMI Note 17 5G',
+      brand: 'Redmi',
+      price: 30999,
+      imageUrl: 'https://cdn.example.com/redmi.webp',
+      status: 'Available',
+      published: true,
+      featured: false,
+      specs: baseSpecs,
+      createdAtMs: 3000,
+    },
+    {
+      id: 'oppo-find-x9s',
+      name: 'OPPO Find X9s 5G',
+      brand: 'OPPO',
+      price: 84999,
+      imageUrl: 'https://cdn.example.com/oppo.webp',
+      status: 'Available',
+      published: true,
+      featured: true,
+      specs: baseSpecs,
+      createdAtMs: 2500,
+    },
+    {
+      id: 'iphone-16-pro',
+      name: 'iPhone 16 Pro',
+      brand: 'Apple',
+      price: 119900,
+      imageUrl: 'https://cdn.example.com/iphone.webp',
+      status: 'Available',
+      published: true,
+      featured: true,
+      specs: baseSpecs,
+      createdAtMs: 6000,
+    },
+    {
+      id: 'realme-gt-7',
+      name: 'Realme GT 7 Pro',
+      brand: 'realme',
+      price: 54999,
+      imageUrl: 'https://cdn.example.com/realme.webp',
+      status: 'Available',
+      published: true,
+      featured: false,
+      specs: baseSpecs,
+      createdAtMs: 2000,
+    },
+  ];
+
+  const sorted = sortStorefrontPhones(multiBrandPhones);
+  assert.deepEqual(
+    sorted.map((p) => p.name),
+    [
+      'iPhone 16 Pro',
+      'iQOO NEO 10R',
+      'OPPO Find X9s 5G',
+      'Realme GT 7 Pro',
+      'REDMI Note 17 5G',
+      'Samsung Galaxy S26 Ultra',
+      'Vivo X200 Pro',
+    ]
+  );
+
+  // Case-insensitive and whitespace-safe brand matching & deduplication
+  assert.equal(matchesPhoneBrand(' iQOO ', 'iqoo'), true);
+  assert.equal(matchesPhoneBrand('OPPO', 'Oppo'), true);
+  assert.equal(matchesPhoneBrand('iPhone', 'Apple'), true);
+  assert.equal(matchesPhoneBrand('iQOO', 'All'), true);
+  assert.equal(matchesPhoneBrand('iQOO', 'Samsung'), false);
+
+  assert.deepEqual(
+    dedupeBrandNames(['OPPO', 'Oppo', ' iQOO ', 'iqoo', 'Samsung', 'Redmi']),
+    ['iQOO', 'OPPO', 'Redmi', 'Samsung']
+  );
+
+  const iqooFiltered = filterPhones(multiBrandPhones, { brand: ' iqoo ', onlyPublished: true });
+  assert.deepEqual(iqooFiltered.map((p) => p.id), ['iqoo-neo-10r']);
+});
+

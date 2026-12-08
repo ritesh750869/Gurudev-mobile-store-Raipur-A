@@ -2,10 +2,19 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
-export default defineConfig(() => {
+const rootDir = import.meta.dirname;
+
+export default defineConfig(({ command }) => {
+  const isBuild = command === 'build';
+
   return {
+    define: isBuild
+      ? {
+          'process.env.NODE_ENV': JSON.stringify('production'),
+        }
+      : undefined,
     plugins: [
       react(),
       tailwindcss(),
@@ -19,18 +28,52 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+        },
+      },
+      // Inlines the compiled Tailwind CSS directly into dist/index.html so
+      // initial mobile FCP/LCP has zero render-blocking external CSS requests.
+      {
+        name: 'inline-critical-css',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(rootDir, 'dist');
+          const indexHtmlPath = path.resolve(distDir, 'index.html');
+          if (!fs.existsSync(indexHtmlPath)) return;
+
+          let html = fs.readFileSync(indexHtmlPath, 'utf8');
+          const cssLinkRegex =
+            /<link\s+rel="stylesheet"[^>]*href="(\/assets\/[^"]+\.css)"[^>]*>/g;
+          let replacedAny = false;
+
+          html = html.replace(cssLinkRegex, (match, hrefPath: string) => {
+            const cssFilePath = path.resolve(
+              distDir,
+              hrefPath.replace(/^\/+/, '')
+            );
+            if (!fs.existsSync(cssFilePath)) return match;
+            const cssContent = fs.readFileSync(cssFilePath, 'utf8');
+            replacedAny = true;
+            return `<style>${cssContent}</style>`;
+          });
+
+          if (replacedAny) {
+            fs.writeFileSync(indexHtmlPath, html, 'utf8');
           }
         },
       },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(rootDir, '.'),
       },
     },
     build: {
@@ -47,10 +90,16 @@ export default defineConfig(() => {
             ) {
               return 'vendor-react';
             }
-            if (id.includes('@firebase/firestore') || id.includes('firebase/firestore')) {
+            if (
+              id.includes('@firebase/firestore') ||
+              id.includes('firebase/firestore')
+            ) {
               return 'vendor-firestore';
             }
-            if (id.includes('@firebase/auth') || id.includes('firebase/auth')) {
+            if (
+              id.includes('@firebase/auth') ||
+              id.includes('firebase/auth')
+            ) {
               return 'vendor-auth';
             }
             if (id.includes('@firebase/') || id.includes('/firebase/')) {
